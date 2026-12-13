@@ -21,14 +21,15 @@ The initial release targets one Art-Net Universe, while the internal model must 
 
 ## 2. Accepted architectural decisions
 
-1. **Two independent firmware images:** one for the Waveshare ESP32-S3-Touch-LCD-7 and one for ESP32-ETH01.
-2. **Platform:** PlatformIO with ESP-IDF only. Arduino framework/Core is not used.
-3. **ESP32-ETH01 is the Lighting Engine:** Ethernet, Art-Net, physical DMX, Universe processing, routing, generation and playback scheduling live here.
-4. **ESP32-S3 is the UI and Storage Controller:** LVGL, touch input, SD-card access, show-file management, recording writes and playback prefetch live here.
-5. **LightingCore is portable C++:** no ESP-IDF, FreeRTOS, UART, GPIO, Ethernet or filesystem dependencies.
-6. **One Universe initially, multi-Universe architecture:** the data model and APIs must not assume that only one Universe can ever exist.
-7. **Sources and sinks are independent of transport:** inputs publish data to the core; outputs and recorders consume data from it.
-8. **The engine owns real-time timing:** the S3 may request an operation, but it does not generate DMX timing or schedule playback frames.
+1. **Physical DMX topology:** one half-duplex auto-direction RS-485 transceiver; XLR IN and OUT are wired in parallel to support inline monitoring/pass-through. Automatic direction control is not bus arbitration; transmission on a shared active DMX line requires the upstream transmitter to be disabled or isolated.
+2. **Two independent firmware images:** one for the Waveshare ESP32-S3-Touch-LCD-7 and one for ESP32-ETH01.
+3. **Platform:** PlatformIO with ESP-IDF only. Arduino framework/Core is not used.
+4. **ESP32-ETH01 is the Lighting Engine:** Ethernet, Art-Net, physical DMX, Universe processing, routing, generation and playback scheduling live here.
+5. **ESP32-S3 is the UI and Storage Controller:** LVGL, touch input, SD-card access, show-file management, recording writes and playback prefetch live here.
+6. **LightingCore is portable C++:** no ESP-IDF, FreeRTOS, UART, GPIO, Ethernet or filesystem dependencies.
+7. **One Universe initially, multi-Universe architecture:** the data model and APIs must not assume that only one Universe can ever exist.
+8. **Sources and sinks are independent of transport:** inputs publish data to the core; outputs and recorders consume data from it.
+9. **The engine owns real-time timing:** the S3 may request an operation, but it does not generate DMX timing or schedule playback frames.
 
 ## 3. Hardware roles and provisional interfaces
 
@@ -77,6 +78,21 @@ These pin assignments are provisional until checked against the exact board revi
 
 The physical DMX transceiver interface is a separate interface and must not share the inter-controller UART.
 
+### 3.4 Physical DMX interface — inline tap / pass-through
+
+The device uses **one half-duplex RS-485 transceiver with automatic transmit/receive direction control**. The DMX IN and DMX OUT XLR connectors are wired in parallel (pin-to-pin) so the tester can be inserted inline in an existing DMX cable. The transceiver connects as a high-impedance tap to this shared DMX bus.
+
+Consequences and constraints:
+
+- In passive monitor / receive mode, the electrical path between the two XLR connectors remains continuous; the receiver only observes the bus.
+- The tester is not a DMX repeater or isolator: the parallel connector wiring provides pass-through, not signal regeneration or galvanic isolation.
+- Do not enable a 120-ohm termination while the tester is inserted between devices. Termination belongs at the physical end of the DMX line; any onboard termination must be switchable and disabled for inline use.
+- Automatic direction detection only controls the transceiver's driver-enable behavior. It does **not** arbitrate ownership of the DMX bus and does not prevent collisions with another active DMX transmitter.
+- Therefore, when the tester transmits generated DMX on the shared pair, any upstream controller or other transmitter must be disconnected, disabled, or electrically isolated. The current parallel-through topology cannot safely monitor an upstream transmitter and simultaneously inject a different DMX stream onto the same pair.
+- The exact transceiver IC/module must be selected and validated for DMX512 timing (250 kbit/s, BREAK/MAB handling), fail-safe receiver behavior, automatic direction timing and loading of the DMX line.
+
+If future operation requires switching from inline monitoring to driving downstream fixtures while physically isolating the upstream source, add a bus-isolation / source-selection stage. That is a separate hardware feature, not provided by automatic direction detection alone.
+
 ## 4. Logical architecture
 
 ### 4.1 S3 firmware
@@ -92,7 +108,7 @@ The physical DMX transceiver interface is a separate interface and must not shar
 
 - **Network Service:** Ethernet link, IP configuration and UDP sockets.
 - **Art-Net Adapter:** Art-Net packet parsing and packet generation.
-- **DMX Adapter:** physical DMX RX/TX and transceiver direction control.
+- **DMX Adapter:** physical DMX RX/TX through one half-duplex auto-direction RS-485 transceiver; in-line XLR pass-through is a parallel bus connection. The adapter must expose an explicit software TX-enable / bus-ownership state even if the transceiver handles DE automatically.
 - **LightingCore:** protocol-independent Universe data and routing.
 - **Generator Service:** produces channel data as a normal source.
 - **Playback Engine:** consumes preloaded show events and schedules them against the engine clock.
@@ -320,7 +336,7 @@ The exact PlatformIO/CMake integration for shared ESP-IDF components will be val
 
 - one Art-Net Universe;
 - Art-Net receive and transmit;
-- one physical DMX port, with RX/TX mode and transceiver constraints explicitly defined;
+- one physical half-duplex DMX port using a single auto-direction RS-485 transceiver; XLR IN/OUT are wired in parallel for inline monitoring/pass-through;
 - Universe monitor;
 - basic generator;
 - recording to SD;
@@ -340,11 +356,12 @@ The exact PlatformIO/CMake integration for shared ESP-IDF components will be val
 
 1. Exact board revisions, schematic-confirmed UART pins and S3 programming/logging strategy when UART0 is used for inter-controller communication.
 2. Exact SD-card interface and driver on the Waveshare board.
-3. ETH01 physical DMX transceiver wiring, UART assignment and whether the hardware provides one half-duplex port or separate RX/TX paths.
+3. Exact RS-485 auto-direction transceiver IC/module and its DMX512 timing, bus-loading and fail-safe characteristics.
 4. Required behavior when an input source disappears: hold last look, blackout or configurable timeout action.
 5. Initial merge policy and source timeout values.
 6. Required recording modes: Art-Net only, DMX only, merged Universe, or selectable source taps.
 7. Initial show playback timing resolution and acceptable jitter.
 8. Whether the first release must record and play back simultaneously.
+9. Whether DMX generation will be permitted only when the upstream DMX source is disconnected/disabled, or whether a future hardware bus-isolation stage is required.
 
 These decisions will be captured as short Architecture Decision Records (ADRs) when resolved.
