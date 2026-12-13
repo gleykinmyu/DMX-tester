@@ -107,15 +107,20 @@ If future operation requires switching from inline monitoring to driving downstr
 ### 4.2 ETH01 firmware
 
 - **Network Service:** Ethernet link, IP configuration and UDP sockets.
-- **Art-Net Adapter:** Art-Net packet parsing and packet generation.
-- **DMX Adapter:** physical DMX RX/TX through one half-duplex auto-direction RS-485 transceiver; in-line XLR pass-through is a parallel bus connection. The adapter must expose an explicit software TX-enable / bus-ownership state even if the transceiver handles DE automatically.
+- **Protocol adapters:** each protocol is represented by one logical subsystem that owns both its input and output functionality (RX and TX), where supported. Art-Net and sACN use the shared Ethernet interface and can receive/transmit independently. Physical DMX uses one half-duplex auto-direction RS-485 transceiver; it can receive or transmit on the shared pair at a given instant, not both simultaneously. The DMX adapter must expose TX-enable / bus-ownership control even if the transceiver handles DE automatically.
+- **Art-Net Adapter:** Art-Net packet parsing and packet generation over the shared Ethernet interface.
+- **sACN Adapter:** E1.31 packet parsing and packet generation over the same Ethernet interface (planned extension; no separate PHY).
 - **LightingCore:** protocol-independent Universe data and routing.
 - **Generator Service:** produces channel data as a normal source.
 - **Playback Engine:** consumes preloaded show events and schedules them against the engine clock.
 - **Recorder Tap:** publishes frame events to the S3 without blocking the lighting path.
 - **RPC Server:** command handling, status, event delivery and bulk-transfer reception.
 
-### 4.3 Data flow
+### 4.3 Protocol blocks and operating modes
+
+There are no device-wide MONITOR / GENERATE / PLAYBACK modes. Each protocol adapter is a single logical block with its own RX and TX capabilities and local constraints. Art-Net and sACN can operate concurrently over Ethernet. The physical DMX block can receive or transmit according to routing and bus-ownership policy, but its one half-duplex transceiver cannot listen and drive the same differential pair simultaneously. Generator and Playback are data sources in LightingCore, not global device modes.
+
+### 4.4 Data flow
 
 Typical receive and monitor path:
 
