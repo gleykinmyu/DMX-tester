@@ -1,0 +1,350 @@
+# DMX Tester — System Architecture
+
+**Document:** System Architecture Specification  
+**Version:** 0.1-draft  
+**Status:** Initial architecture baseline; hardware details and timing limits remain subject to validation.  
+**Repository:** `gleykinmyu/DMX-tester`
+
+## 1. Purpose and design goals
+
+DMX Tester is a two-controller lighting test and playback instrument. The system shall:
+
+- receive and monitor Art-Net;
+- receive and transmit physical DMX;
+- generate DMX channel data and transmit it through Art-Net and/or DMX;
+- record incoming or generated lighting data to the SD card;
+- play recorded shows with deterministic timing;
+- expose the engine to the user through an LVGL interface;
+- keep time-critical lighting I/O independent of UI and SD-card latency.
+
+The initial release targets one Art-Net Universe, while the internal model must support multiple Universes without redesign.
+
+## 2. Accepted architectural decisions
+
+1. **Two independent firmware images:** one for the Waveshare ESP32-S3-Touch-LCD-7 and one for ESP32-ETH01.
+2. **Platform:** PlatformIO with ESP-IDF only. Arduino framework/Core is not used.
+3. **ESP32-ETH01 is the Lighting Engine:** Ethernet, Art-Net, physical DMX, Universe processing, routing, generation and playback scheduling live here.
+4. **ESP32-S3 is the UI and Storage Controller:** LVGL, touch input, SD-card access, show-file management, recording writes and playback prefetch live here.
+5. **LightingCore is portable C++:** no ESP-IDF, FreeRTOS, UART, GPIO, Ethernet or filesystem dependencies.
+6. **One Universe initially, multi-Universe architecture:** the data model and APIs must not assume that only one Universe can ever exist.
+7. **Sources and sinks are independent of transport:** inputs publish data to the core; outputs and recorders consume data from it.
+8. **The engine owns real-time timing:** the S3 may request an operation, but it does not generate DMX timing or schedule playback frames.
+
+## 3. Hardware roles and provisional interfaces
+
+### 3.1 ESP32-S3-Touch-LCD-7 — UI / Storage Controller
+
+Responsibilities:
+
+- LVGL UI and touch processing;
+- SD-card mount, file catalog and file I/O;
+- asynchronous recording writer;
+- playback file reader and prefetch;
+- RPC client and engine status display;
+- configuration storage and diagnostics.
+
+The SD card remains connected to the S3. The ETH01 does not need direct SD access.
+
+### 3.2 ESP32-ETH01 — Lighting Engine
+
+Responsibilities:
+
+- Ethernet link and UDP networking;
+- Art-Net receive and transmit;
+- physical DMX receive and transmit;
+- Universe registry and source merging;
+- routing between sources and sinks;
+- signal generators;
+- playback scheduler and playback buffer;
+- recording data tap;
+- RPC server and diagnostics.
+
+The ETH01 must continue running DMX and network functions if the display is busy, updating LVGL or writing to the SD card.
+
+### 3.3 Inter-controller UART
+
+Current working pin assignment:
+
+| Signal | ESP32-S3 | ESP32-ETH01 |
+|---|---|---|
+| S3 TX → ETH RX | UART0 TX, provisionally GPIO43 | UART1 RX, GPIO35 |
+| ETH TX → S3 RX | UART1 TX, GPIO4 | UART0 RX, provisionally GPIO44 |
+| Common reference | GND | GND |
+
+Initial link target: **921600 baud, 8N1, full duplex**.
+
+These pin assignments are provisional until checked against the exact board revisions and schematics. In particular, using UART0 on the S3 may conflict with bootloader/programming and serial logging. The flashing and console strategy must be confirmed before the pinout is frozen. GPIO35 on the classic ESP32 is input-only, which is suitable for UART RX, not TX.
+
+The physical DMX transceiver interface is a separate interface and must not share the inter-controller UART.
+
+## 4. Logical architecture
+
+### 4.1 S3 firmware
+
+- **UI:** LVGL screens, user actions and status presentation.
+- **Application Controller:** translates UI actions into engine commands.
+- **RPC Client:** commands, responses, events and bulk-transfer control.
+- **Recorder Writer:** accepts recorded frame events and writes buffered blocks to SD.
+- **Playback Feeder:** reads show data ahead of time and transfers it to the ETH01.
+- **Storage Service:** SD mount, filesystem and file operations.
+
+### 4.2 ETH01 firmware
+
+- **Network Service:** Ethernet link, IP configuration and UDP sockets.
+- **Art-Net Adapter:** Art-Net packet parsing and packet generation.
+- **DMX Adapter:** physical DMX RX/TX and transceiver direction control.
+- **LightingCore:** protocol-independent Universe data and routing.
+- **Generator Service:** produces channel data as a normal source.
+- **Playback Engine:** consumes preloaded show events and schedules them against the engine clock.
+- **Recorder Tap:** publishes frame events to the S3 without blocking the lighting path.
+- **RPC Server:** command handling, status, event delivery and bulk-transfer reception.
+
+### 4.3 Data flow
+
+Typical receive and monitor path:
+
+```text
+Art-Net RX ─┐
+            ├─> Source ─> Universe ─> Routing ─> DMX TX
+DMX RX ─────┘                    ├──────────────> Art-Net TX
+                                 ├──────────────> Monitor
+                                 └──────────────> Recorder Tap ─UART─> S3 ─> SD
+```
+
+Playback path:
+
+```text
+SD ─> S3 Playback Feeder ─UART bulk transfer─> ETH01 Playback Buffer
+                                                   |
+                                             Playback Scheduler
+                                                   |
+                                                Source
+                                                   |
+                                               Universe
+                                                   |
+                                           configured outputs
+```
+
+A generator is another source. It must use the same Universe and routing path as Art-Net, DMX and playback; it must not bypass LightingCore.
+
+## 5. LightingCore model
+
+### 5.1 Universe
+
+A Universe is the logical container for the current lighting data and its active sources. It contains:
+
+- a stable internal Universe key;
+- the current 512-slot state and start code;
+- active source records;
+- source freshness timestamps / timeout state;
+- merge configuration and resulting output state;
+- sequence/version information for monitoring and recording.
+
+The internal key must not hard-code Art-Net numbering. An Art-Net Port-Address is a 15-bit protocol-specific identifier. The model should leave room for other protocols, such as sACN, without confusing their Universe numbering with Art-Net Port-Address values.
+
+### 5.2 Sources
+
+Initial source types:
+
+- Art-Net input;
+- physical DMX input;
+- software generator;
+- show playback;
+- remote/test source.
+
+Each source publishes a complete frame or a well-defined update to a Universe. Source identity and origin metadata must be retained for diagnostics and loop prevention.
+
+### 5.3 Sinks
+
+Initial sink types:
+
+- physical DMX output;
+- Art-Net output;
+- monitor/status observer;
+- recorder tap.
+
+Sinks subscribe to Universe updates through routing configuration. A sink must not be able to stall the core or another sink.
+
+### 5.4 Merge and routing
+
+The architecture shall support configurable source merging. HTP is the initial default candidate; LTP and source-priority policies can be added as explicit modes. Merge behavior, source timeout and output fail-safe behavior must be specified and tested before implementation.
+
+Routing must prevent accidental feedback loops, for example Art-Net RX → Universe → Art-Net TX back to the same network destination.
+
+### 5.5 Portability and real-time constraints
+
+LightingCore shall:
+
+- be buildable and testable on a desktop host;
+- use fixed-size frame structures for the hot path;
+- avoid dynamic allocation in time-critical frame processing;
+- avoid blocking I/O and FreeRTOS calls;
+- expose deterministic operations for source updates, merging and sink snapshots.
+
+Hardware adapters and FreeRTOS tasks own buffering, scheduling and I/O.
+
+## 6. Inter-controller protocol
+
+The UART is one physical link carrying three logical traffic classes:
+
+1. **Control plane:** commands, responses, configuration and status.
+2. **Real-time data plane:** DMX/Universe frame events and monitoring updates.
+3. **Bulk data plane:** show-file prefetch and other large transfers.
+
+These traffic classes require different delivery semantics:
+
+- Control commands use request IDs, responses, timeouts and explicit error codes.
+- Real-time frames use sequence numbers and freshness rules. Old frames should be dropped rather than retransmitted after they have become stale.
+- Bulk transfers use chunk IDs, acknowledgements, bounded windows, retry and receiver-advertised capacity.
+
+The packet envelope should include protocol version, message type, flags, sequence/request ID, payload length and CRC. A delimiter-safe framing method (COBS is the current candidate) will allow reliable resynchronization after a corrupted packet.
+
+The protocol must include:
+
+- startup handshake and capability/version exchange;
+- heartbeat and link-loss detection;
+- bounded queues and explicit overflow counters;
+- flow control for bulk transfers;
+- command idempotency or duplicate-request handling;
+- clear distinction between transport errors and application errors.
+
+Do not model remote calls as unrestricted synchronous C++ method calls. The S3 API may offer convenient typed proxy methods, but underneath they must be asynchronous requests/events with bounded timeouts.
+
+## 7. Recording and playback
+
+### 7.1 Recording
+
+The ETH01 is the authoritative source of frame timing. The Recorder Tap copies frame events into a bounded queue and sends them to the S3 asynchronously. The S3 batches writes to the SD card.
+
+SD latency must never block DMX output, Art-Net processing or LightingCore. Buffer exhaustion must be measurable and reported; it must not silently corrupt a recording.
+
+A versioned show format should store at least:
+
+- file magic and format version;
+- recording metadata;
+- Universe identifiers;
+- relative monotonic timestamps;
+- start code, slot count and channel data;
+- integrity/check information.
+
+The initial format may store complete frames. Delta encoding or compression is an optimization for a later version.
+
+### 7.2 Playback
+
+The S3 reads the show file ahead of playback and transfers chunks to a bounded ring buffer on the ETH01. The ETH01 must prefill the buffer before acknowledging that playback can start.
+
+The Playback Scheduler uses the ETH01 monotonic clock and schedules events independently of UART arrival time. UART is a prefetch transport, not the playback clock.
+
+Required control operations: load, prepare, play, pause, stop, seek, loop and playback speed. Exact semantics and supported speed range remain to be specified.
+
+The whole show is **not** assumed to fit in ETH01 RAM. Use a streaming buffer sized for a defined prefetch interval. The ETH01 has limited internal RAM, and networking, DMX and RTOS also require memory.
+
+## 8. Timing, bandwidth and buffering
+
+At 921600 baud with 8N1 framing, the theoretical payload ceiling is approximately 92 kB/s in each direction before packet overhead and scheduling effects.
+
+One full 512-slot frame at 44 frames/s is approximately 22.5 kB/s before metadata. This is a reasonable initial target for one Universe, but multi-Universe capacity must be measured rather than assumed.
+
+The UART is full duplex, so recording (ETH01 → S3) and playback prefetch (S3 → ETH01) use separate directions. They still share CPU time and finite buffers.
+
+Acceptance tests must measure:
+
+- sustained frame throughput in both directions;
+- worst-case queue depth and latency;
+- behavior during SD write stalls;
+- packet loss and recovery after UART corruption;
+- playback jitter under Ethernet and DMX load;
+- memory headroom on the ETH01.
+
+## 9. FreeRTOS task model — initial proposal
+
+Task boundaries will be refined after the first hardware measurements.
+
+**ETH01:**
+- DMX I/O and timing;
+- Ethernet / Art-Net receive and transmit;
+- LightingCore processing;
+- UART protocol receive/transmit;
+- playback scheduler;
+- diagnostics and heartbeat.
+
+**S3:**
+- LVGL/UI;
+- UART protocol receive/transmit;
+- SD/storage operations;
+- recording writer;
+- playback feeder;
+- diagnostics.
+
+High-priority I/O tasks must not perform filesystem operations, wait on UI tasks or synchronously wait for remote commands. Queues between tasks must be bounded and have documented overflow policies.
+
+## 10. Repository and build organization
+
+Two independent PlatformIO projects share common ESP-IDF components:
+
+```text
+DMX-tester/
+├── firmware/
+│   ├── display_s3/
+│   │   ├── platformio.ini
+│   │   ├── CMakeLists.txt
+│   │   ├── sdkconfig.defaults
+│   │   └── main/
+│   └── engine_eth01/
+│       ├── platformio.ini
+│       ├── CMakeLists.txt
+│       ├── sdkconfig.defaults
+│       └── main/
+├── components/
+│   ├── lighting_core/
+│   ├── intercpu_protocol/
+│   ├── dmx_types/
+│   ├── artnet/
+│   ├── dmx_transport/
+│   ├── recorder_protocol/
+│   └── diagnostics/
+├── test/
+│   └── host/
+└── docs/
+    ├── architecture/
+    ├── protocols/
+    ├── hardware/
+    └── decisions/
+```
+
+The exact PlatformIO/CMake integration for shared ESP-IDF components will be validated with the initial skeleton. Dependencies and toolchain versions should be pinned once the first reproducible build is established.
+
+## 11. Initial scope and deferred features
+
+**Initial implementation target:**
+
+- one Art-Net Universe;
+- Art-Net receive and transmit;
+- one physical DMX port, with RX/TX mode and transceiver constraints explicitly defined;
+- Universe monitor;
+- basic generator;
+- recording to SD;
+- buffered playback;
+- S3 ↔ ETH01 RPC and data transfer.
+
+**Designed for, but not required in the first milestone:**
+
+- multiple Art-Net Universes;
+- sACN;
+- RDM;
+- advanced merge/priority modes;
+- compressed or delta show format;
+- multiple physical DMX ports.
+
+## 12. Open decisions to resolve before implementation
+
+1. Exact board revisions, schematic-confirmed UART pins and S3 programming/logging strategy when UART0 is used for inter-controller communication.
+2. Exact SD-card interface and driver on the Waveshare board.
+3. ETH01 physical DMX transceiver wiring, UART assignment and whether the hardware provides one half-duplex port or separate RX/TX paths.
+4. Required behavior when an input source disappears: hold last look, blackout or configurable timeout action.
+5. Initial merge policy and source timeout values.
+6. Required recording modes: Art-Net only, DMX only, merged Universe, or selectable source taps.
+7. Initial show playback timing resolution and acceptable jitter.
+8. Whether the first release must record and play back simultaneously.
+
+These decisions will be captured as short Architecture Decision Records (ADRs) when resolved.
