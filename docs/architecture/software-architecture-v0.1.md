@@ -7,7 +7,7 @@
 
 ## 1. Scope and invariants
 
-The hardware concept is accepted at a functional level. Accelerometer and two ambient-light sensor models, their addresses/interfaces, flashlight PWM pins and electrical details remain TBD; these do not block software design. No Arduino Core. OLA is an architectural reference, not a dependency; physical DMX driver selection (esp_dmx candidate) and RPC framework selection require compatibility tests. Avoid copying GPL code into the independent implementation.
+The hardware concept is accepted at a functional level. Accelerometer and two ambient-light sensor models, their addresses/interfaces, flashlight PWM pins and electrical details remain TBD; these do not block software design. No Arduino Core. OLA is an architectural reference, not a dependency; physical DMX driver selection (esp_dmx candidate) and the accepted eRPC integration require compatibility tests. Avoid copying GPL code into the independent implementation.
 
 No global MONITOR/GENERATE/PLAYBACK modes. Art-Net, sACN (future), and physical DMX are independent protocol blocks with RX/TX capabilities. Generator and playback are sources, recorder and monitor are consumers. One selected Art-Net stream is the initial target; internal IDs and routing must support future expansion. Physical DMX is a single shared half-duplex bus with parallel XLR connectors. TX requires exclusive bus ownership; auto-direction is not arbitration. Start with physical TX disabled until explicitly authorized. Validate automatic direction against BREAK/MAB and RDM separately.
 
@@ -57,7 +57,7 @@ Physical baseline: S3 UART0 GPIO43/44 (provisional) <-> ETH01 UART1 GPIO4/35, 92
 
 Control: requests and results with deadlines, errors and duplicate handling. Events: versioned latest-state updates, coalescing allowed. Recording: ordered frame transfer, bounded queue, gap reporting; do not silently drop as though it were a monitor. Playback: reliable credit-controlled chunk transfer, backpressure, integrity checking, session IDs to reject old chunks after seek/stop. Control must remain responsive during bulk transfers. No synchronous waits in real-time tasks.
 
-Framework decision is open: evaluate an existing embedded RPC framework for bidirectional typed calls, ESP-IDF/PlatformIO integration and UART support before selecting or implementing RPC. Transport framing, traffic multiplexing and bulk transfer can be separate from the RPC framework. Do not equate an RPC library with an end-to-end reliable streaming transport. Current framing candidate COBS + CRC; exact envelope is a separate protocol design.
+EmbeddedRPC/eRPC is accepted as the typed bidirectional RPC framework (see [ADR-001](../decisions/ADR-001-erpc.md)). Integration, finite timeout handling and resource consumption must be validated on both targets. Transport framing, traffic multiplexing and bulk transfer remain separate from eRPC. See [InterCPU architecture](../protocols/intercpu-architecture-v0.1.md) for the proposed five logical channels, session handling and framing.
 
 ## 6. Execution and buffer ownership
 
@@ -92,7 +92,7 @@ M5 — UI/peripherals: monitoring, routing controls, generator, recorder/player 
 ## 9. Next decisions
 
 1. PlatformIO/ESP-IDF version and board definitions, shared component build wiring.
-2. Select or rule out ready-made RPC framework and specify transport/protocol.
+2. Validate the selected eRPC framework and finalize the transport/protocol.
 3. LightingCore public types, routing rules, source-loss and merge semantics.
 4. Show format and stream flow control.
 5. Verify hardware interfaces as needed for each milestone; sensors and flashlight mapping are not prerequisites for M0–M2.
