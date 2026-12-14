@@ -301,29 +301,29 @@ High-priority I/O tasks must not perform filesystem operations, wait on UI tasks
 
 ## 10. Repository and build organization
 
-Two independent PlatformIO projects share common ESP-IDF components:
+The repository root is **one PlatformIO project** with a single `platformio.ini` and two firmware environments: `display_s3` (ESP32-S3) and `engine_eth01` (ESP32). They produce independent firmware images; there are no nested PlatformIO projects.
 
 ```text
 DMX-tester/
-├── firmware/
+├── platformio.ini
+├── CMakeLists.txt
+├── sdkconfig.defaults
+├── config/
+│   ├── sdkconfig.display_s3.defaults
+│   └── sdkconfig.engine_eth01.defaults
+├── src/
+│   ├── CMakeLists.txt
 │   ├── display_s3/
-│   │   ├── platformio.ini
-│   │   ├── CMakeLists.txt
-│   │   ├── sdkconfig.defaults
-│   │   └── main/
+│   │   └── main.cpp
 │   └── engine_eth01/
-│       ├── platformio.ini
-│       ├── CMakeLists.txt
-│       ├── sdkconfig.defaults
-│       └── main/
+│       └── main.cpp
 ├── components/
+│   ├── dmx_types/
 │   ├── lighting_core/
 │   ├── intercpu_protocol/
-│   ├── dmx_types/
-│   ├── artnet/
-│   ├── dmx_transport/
-│   ├── recorder_protocol/
-│   └── diagnostics/
+│   ├── service_contracts/
+│   ├── show_format/
+│   └── ...
 ├── test/
 │   └── host/
 └── docs/
@@ -333,7 +333,18 @@ DMX-tester/
     └── decisions/
 ```
 
-The exact PlatformIO/CMake integration for shared ESP-IDF components will be validated with the initial skeleton. Dependencies and toolchain versions should be pinned once the first reproducible build is established.
+The two environments share the ESP-IDF framework and common components but have separate board definitions, SDK configuration defaults and build outputs. PlatformIO passes a node selector to CMake using environment-specific `board_build.cmake_extra_args` (proposed variable: `DMX_NODE`). The root and application CMake files select the matching entry point and component dependencies, and validate the role against the ESP-IDF chip target. Each build must contain exactly one `app_main()`; display-only drivers and engine-only protocol adapters must not be built into the opposite firmware. Use explicit ESP-IDF component selection/dependencies, not just PlatformIO source filters. The detailed integration is to be validated in the build skeleton.
+
+PlatformIO produces environment-specific SDK configuration files and output directories. Commit intentional SDK configuration defaults; exclude generated configuration and build output from version control. The common and role-specific SDK defaults are selected per environment.
+
+Build commands from the repository root:
+
+```sh
+pio run -e display_s3
+pio run -e engine_eth01
+```
+
+Pin dependencies and toolchain versions after the initial reproducible builds. Exact board definitions and build integration remain to be verified.
 
 ## 11. Initial scope and deferred features
 
