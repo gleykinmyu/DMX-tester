@@ -37,17 +37,35 @@ namespace dmx {
     q.pop();
     if (!q.empty()) return false;
 
-    etl::pool<std::uint32_t, 2> p;
-    auto* a = p.create(std::uint32_t{7});
-    auto* b = p.create(std::uint32_t{9});
-    if (a == nullptr || b == nullptr || a == b || !p.full() || *a != 7 || *b != 9) return false;
+    // ETL 20.48.1 pool::destroy uses is_base_of<U, T>; scalar T
+    // fails that check. Exercise real object lifetime instead.
+    struct Item {
+        std::uint32_t value;
+        std::uint32_t& destroyed;
+        Item(std::uint32_t v, std::uint32_t& n) noexcept
+            : value{v}, destroyed{n} {}
+        ~Item() noexcept { ++destroyed; }
+    };
+    std::uint32_t destroyed = 0;
+    etl::pool<Item, 2> p;
+    auto* a = p.create(std::uint32_t{7}, destroyed);
+    auto* b = p.create(std::uint32_t{9}, destroyed);
+    if (a == nullptr || b == nullptr || a == b || !p.full() ||
+        a->value != 7 || b->value != 9) return false;
     p.destroy(a);
-    if (p.available() != 1) return false;
-    auto* c = p.create(std::uint32_t{11});
-    if (c == nullptr || *c != 11 || !p.full()) return false;
+    if (p.available() != 1 || destroyed != 1) return false;
+    auto* c = p.create(std::uint32_t{11}, destroyed);
+    if (c == nullptr || c->value != 11 || !p.full()) return false;
     p.destroy(b);
     p.destroy(c);
-    if (!p.empty() || p.available() != 2) return false;
+    if (!p.empty() || p.available() != 2 || destroyed != 3) return false;
+
+    // Scalar pool storage uses allocate/release, not destroy().
+    etl::pool<std::uint32_t, 1> scalar;
+    auto* raw = scalar.allocate();
+    if (raw == nullptr || !scalar.full()) return false;
+    scalar.release(raw);
+    if (!scalar.empty() || scalar.available() != 1) return false;
 
     etl::string<8> s{"DMX"};
     if (s.size() != 3 || s[0] != 'D') return false;
