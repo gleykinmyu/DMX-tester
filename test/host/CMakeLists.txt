@@ -15,3 +15,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Cla
     target_link_options(etl_smoke_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc)
 endif()
 add_test(NAME etl_smoke COMMAND etl_smoke_test)
+
+add_executable(common_types_test common_types_test.cpp ../../src/common/TypesProbe.cpp)
+target_include_directories(common_types_test PRIVATE
+    ../../components/dmx_types/include "${DMX_ETL_PROFILE}" "${DMX_ETL_ROOT}/include")
+target_link_libraries(common_types_test PRIVATE dmx_reusable)
+add_test(NAME common_types COMMAND common_types_test)

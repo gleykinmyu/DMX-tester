@@ -1,0 +1,7 @@
+# Common Types v0.1
+
+First implementation for review. Universal StrongId and EnumFlags live in src/lib/types. EnumFlags is explicit opt-in and delegates bit storage/operations to etl::flags, with separate hasAny/hasAll semantics; no untyped construction or global enum operators. Decoder validation of unknown wire bits is still required. ETL profile/include paths must be shared when consuming this header.
+
+Domain headers live in components/dmx_types. SourceId, SinkId, UniverseId, SubscriptionId are distinct opaque 32-bit types; generation allocation and invalid ID rules are deferred to owning registries. Protocol and merge enums and Status are internal, not wire values. DmxBuffer owns 512 bytes and a private valid count, returns borrowed spans (mutable only during construction/editing), rejects oversize without modifying state, supports overlapping assignment, zeroes newly exposed slots on resize. Empty means no valid slots, not a valid blackout. No start code. DmxFrame contains source, local timestamp, sequence, and buffer; publication immutability and sharing are enforced later by pool leases. Do not copy full frames by default or serialize native object layout. No heap allocation in these types. Actual sizes asserted in build (buffer 514 bytes, frame <=544 bytes); runtime target behavior not yet tested.
+
+Host tests cover typed flag operations and rejection of incompatible IDs, buffer lengths, overlap, zeroing and const views. Firmware compiles shared static checks. No new runtime buffer allocations in boot. Proposed branch until CI passes.
