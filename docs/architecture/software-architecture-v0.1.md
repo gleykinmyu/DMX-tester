@@ -69,9 +69,16 @@ Monitor: latest snapshot, bounded refresh rate independent of DMX rate (proposed
 
 ## 7. Repository/build plan
 
-Two independent PlatformIO ESP-IDF projects under firmware/display_s3 and firmware/engine_eth01, each with its own platformio.ini, CMakeLists.txt, sdkconfig.defaults and main application directory. Shared ESP-IDF components under components/; register only required dependencies via CMake and validate EXTRA_COMPONENT_DIRS in the skeleton. Pin platform/toolchain/library versions after the first reproducible build.
+One PlatformIO project at the repository root, with one `platformio.ini`, one root `CMakeLists.txt`, a common `src/CMakeLists.txt` and two environments:
 
-Proposed shared portable components: dmx_types, lighting_core, intercpu_protocol, service_contracts, show_format. Engine-only components: artnet, dmx_transport, generator, playback, recorder_tap, peripheral_service. S3-only components: ui, storage, recording_writer, playback_feeder, display_policy. Board HAL implementations local to firmware or explicitly registered board-specific components. Host tests use native C++ without ESP-IDF; a PlatformIO native environment or CMake test target is a candidate.
+- `display_s3`: ESP32-S3 display/storage firmware, entry point `src/display_s3/main.cpp`.
+- `engine_eth01`: ESP32 lighting engine firmware, entry point `src/engine_eth01/main.cpp`.
+
+No nested PlatformIO projects. Shared ESP-IDF components live in `components/`. Per-environment CMake arguments select a firmware role (proposed `DMX_NODE`) and common plus role-specific SDK defaults from `sdkconfig.defaults` and `config/`. CMake selects the matching application source and explicit component dependency graph, validates the selected role against the chip target, and excludes the opposite node's application and board-specific components. There must be exactly one `app_main()` per firmware image. Do not rely solely on `build_src_filter` for ESP-IDF component selection. Generated SDK configurations and build outputs remain environment-specific and untracked. See the system architecture for the proposed directory tree.
+
+Proposed shared portable components: dmx_types, lighting_core, intercpu_protocol, service_contracts, show_format. Engine-only components: artnet, dmx_transport, generator, playback, recorder_tap, peripheral_service. S3-only components: ui, storage, recording_writer, playback_feeder, display_policy. Board HAL implementations live in explicitly selected board-specific components or node-specific application sources. Host tests use native C++ without ESP-IDF; a CMake test target (or a future non-firmware PlatformIO test environment) is a candidate.
+
+Build from the root with `pio run -e display_s3` and `pio run -e engine_eth01`. Validate both dependency graphs and generated artifacts independently in the skeleton, then pin platform/toolchain/library versions. Board IDs and exact CMake integration remain pending verification.
 
 ## 8. Implementation milestones and exit criteria
 
