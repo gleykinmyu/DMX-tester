@@ -1,0 +1,2 @@
+# Shared baseline. No application peripheral drivers initialized at M0.
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

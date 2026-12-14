@@ -1,0 +1,10 @@
+.pio/
+build/
+build-host/
+sdkconfig
+sdkconfig.display_s3
+sdkconfig.engine_eth01
+sdkconfig.old
+sdkconfig.*.old
+managed_components/
+.vscode/

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(dmx_host_tests LANGUAGES CXX)
+enable_testing()
+add_subdirectory(../../src/lib reusable)
+add_executable(strong_id_test strong_id_test.cpp)
+target_link_libraries(strong_id_test PRIVATE dmx_reusable)
+add_test(NAME strong_id COMMAND strong_id_test)
