@@ -15,3 +15,11 @@ Local generation after building the matching native generator:
     python3 tools/generate_rpc.py --erpcgen /path/to/erpcgen
 
 Do not merge this branch before the native build and existing checks pass. Runtime timeout handling and MCU integration remain open.
+
+## CI correction and native execution probe
+
+Run 49402805103 failed to build erpcgen because FlexLexer.h was missing. Install libfl-dev alongside flex and bison and use ubuntu-24.04 for the spike runner. Existing firmware and host jobs passed.
+
+Added test/host/rpc_roundtrip_test.cpp with generated SystemProbe client/server shims, two independent simulated request/reply paths and concurrent client workers. Bounded one-slot mailboxes and one fixed message buffer per worker. Checks 32-bit echo, 64-bit boot ID, a dropped third reply (500 ms client deadline, error callback must report Timeout), subsequent successful request, server execution count and message-buffer return. The lost reply does not imply the server did not execute. Upstream BasicCodecFactory can allocate; this is not a no-heap runtime test. CI runs under a 20 s process watchdog. No results claimed before execution.
+
+Important additional upstream review: TransportArbitrator::receive signals pending semaphores on transport timeout, but clientReceive unconditionally returns Success; subsequent verifyReply may return a different error. Active-list traversal in receive is not protected by the same mutex used to mutate the list. This requires a dedicated concurrency and timeout characterization test, not just a successful ping. Candidate alternative: dispatch complete RPC messages by header into bounded request and reply mailboxes in our transport adapter and use ordinary ClientManager and SimpleServer with separate receive endpoints. The physical UART can still be single full-duplex with one parser and scheduler. No final selection of arbitration strategy yet; direct-path host test does not exercise shared-channel arbitration, stale reply recovery or peer reset. No MCU runtime integration yet.
