@@ -1,0 +1,21 @@
+# Configuration & Settings v0.1
+
+Status: proposed design. One root PlatformIO project, two ESP-IDF firmware environments, eRPC for typed cross-node commands. See System, Software and InterCPU architecture.
+
+## Ownership and persistence
+Each node owns and persists its local configuration in NVS; S3 provides unified settings UI. ETH01 owns network, Art-Net, physical DMX, future sACN, routing, merge policies, generator defaults and flashlight preferences. S3 owns display, orientation, brightness policy, UI preferences, SD and show catalog preferences. Sensor models and PWM GPIO assignments remain board-level TBD, not user-editable settings. Actual levels, current playback position, instantaneous brightness, counters and output authorization are runtime state, not persistent configuration. SD stores shows and optional exported profiles; it is not required for either node to boot. No duplicate authoritative persistent config on peer. Cache only required fields on S3, lazily fetch large domains. No unrestricted remote memory writes.
+
+## Model and API
+Typed domain configs with schema version and runtime revision; separate persisted revision or dirty flag. Proposed symmetric APIs getConfig, validateConfig, applyConfig(expectedRevision), saveConfig(expectedRevision), revertConfig, resetConfigToDefaults, getConfigStatus. Get returns coherent snapshot; apply validates bounds, capabilities and cross-field dependencies, then commits at owner safe boundary; failure leaves previous active config or explicitly reports recovery failure. Save persists only the intended applied revision; async completion for NVS operations. UI distinguishes edited, applied and saved values. Changes emitted via STATE channel; RPC timeout means unknown outcome, query owner before retry. No global mutable settings singleton or permanent full duplicate RAM copies; one bounded staging object per active edit/transaction. Long operations use operation IDs.
+
+## Boot and safety
+Load versioned config, validate and migrate if supported; use safe defaults on invalid/missing config and report diagnostics. Do not silently erase incompatible data. Physical DMX TX authorization is runtime-only; never enable solely on saved route, reboot or reconnect. Flashlights proposed off on boot. Network configuration changes must be recoverable through local UART/UI. Default network addressing and active output loss policies remain open. No automatic replay of stale commands after peer reset. Link handshake exchanges capabilities and state revisions; invalidate remote cache on boot/session change.
+
+## NVS strategy
+Use domain-level small serialized records with explicit schema versions, not native struct memory dumps. One logical domain requiring atomic update should use one committed blob or a tested generation/commit scheme; do not assume multi-key or cross-node atomicity. No writes in real-time tasks. Coalesce ordinary user preference writes or use explicit save; never write each fader move, sensor sample or frame. Worker reports persistence errors; distinguish active runtime settings from saved values. Measure heap and flash wear behavior. Consider last-known-good recovery for critical domains if needed; avoid unnecessary duplicated storage by default.
+
+## SD profiles and reset
+Optional versioned profile export/import on S3; separate configuration from show files and device-specific hardware identifiers. Validate entire import before applying; cross-node application is not atomic by default, report per-node results and provide explicit retry/recovery. Factory reset scoped per domain/node or both; explicit confirmation, no implicit deletion of SD shows. Credentials, if later introduced, excluded from plain exports by default.
+
+## Verification
+Host tests: validation, schema migration, stale revision, failed apply, missing/corrupt config, reset, no unintended persistent runtime state. Bench: reboot independently, power interruption during save, flash write latency while DMX/Art-Net runs, network reconfiguration, lost RPC replies, reconnect resync, missing SD, memory high-water. Exact serialization, NVS keys, default values, save policy and migration implementation remain untested proposals.
