@@ -1,3 +1,7 @@
 [submodule "third_party/etl"]
     path = third_party/etl
     url = https://github.com/ETLCPP/etl.git
+
+[submodule "third_party/erpc"]
+    path = third_party/erpc
+    url = https://github.com/EmbeddedRPC/erpc.git
