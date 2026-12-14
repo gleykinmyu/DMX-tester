@@ -3,7 +3,9 @@
 One PlatformIO project, two ESP-IDF firmwares. M0 skeleton only: boot identity and heap diagnostics, no application GPIO, Ethernet, physical DMX, display or interprocessor initialization. Do not expect working tester functionality.
 
 ## Build
-Install PlatformIO Core, then run from the root:
+Install PlatformIO Core and initialize the pinned ETL submodule, then run from the root:
+
+    git submodule update --init --recursive
 
     pio run -e display_s3
     pio run -e engine_eth01
@@ -16,7 +18,7 @@ Baseline: espressif32 6.13.0 / ESP-IDF 5.5.3, C++20. Display uses generic esp32-
     cmake --build build-host
     ctest --test-dir build-host --output-on-failure
 
-Reusable code lives under src/lib, not PlatformIO's default top-level lib directory. It is an explicit CMake target. eRPC, ETL, HAL, LightingCore, networking and LVGL integration follow after the M0 build gate. No target build or hardware test claimed until verified.
+Reusable code lives under src/lib, not PlatformIO's default top-level lib directory. It is an explicit CMake target. M0 host and both firmware builds passed in CI run 49334646697. ETL 20.48.1 is pinned as a Git submodule. Its integration probe is compiled into both firmware targets and runs at boot; the same probe is tested on host with ordinary allocation instrumentation. New integration requires CI verification; no hardware tests yet. eRPC, HAL, LightingCore, networking and LVGL follow.
 
 ## Architecture
 See [system architecture](docs/architecture/system-architecture-v0.1.md) and [C++ rules](docs/architecture/cpp-design-rules.md).

@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - run: cmake -S test/host -B build-host
       - run: cmake --build build-host
       - run: ctest --test-dir build-host --output-on-failure
@@ -18,6 +20,8 @@ jobs:
         environment: [display_s3, engine_eth01]
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

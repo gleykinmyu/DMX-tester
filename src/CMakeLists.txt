@@ -8,9 +8,11 @@ elseif(IDF_TARGET STREQUAL "esp32")
 else()
     message(FATAL_ERROR "Unsupported IDF_TARGET: ${IDF_TARGET}")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/etl.cmake")
 
 idf_component_register(SRCS "${NODE_SOURCE}" "common/Boot.cpp"
                        INCLUDE_DIRS "."
+                       PRIV_INCLUDE_DIRS "${DMX_ETL_PROFILE}" "${DMX_ETL_ROOT}/include"
                        PRIV_REQUIRES log esp_system heap)
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_20)
 add_subdirectory(lib)
