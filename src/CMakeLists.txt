@@ -1,9 +1,12 @@
-if(DMX_NODE STREQUAL "DISPLAY_S3")
+# ESP-IDF evaluates this file in a separate CMake script during early
+# dependency expansion. Use its exported target, not root cache variables.
+# The root CMakeLists still validates the explicit DMX_NODE selection.
+if(IDF_TARGET STREQUAL "esp32s3")
     set(NODE_SOURCE display_s3/main.cpp)
-elseif(DMX_NODE STREQUAL "ENGINE_ETH01")
+elseif(IDF_TARGET STREQUAL "esp32")
     set(NODE_SOURCE engine_eth01/main.cpp)
 else()
-    message(FATAL_ERROR "Invalid DMX_NODE")
+    message(FATAL_ERROR "Unsupported IDF_TARGET: ${IDF_TARGET}")
 endif()
 
 idf_component_register(SRCS "${NODE_SOURCE}" "common/Boot.cpp"
