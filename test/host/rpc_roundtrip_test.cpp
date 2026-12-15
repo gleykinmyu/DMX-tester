@@ -18,6 +18,11 @@
 #include <mutex>
 #include <thread>
 
+// Generated eRPC service shims reference this flag when nested-call detection
+// is enabled by the upstream default configuration. Nested calls are disabled
+// in this probe and will be designed explicitly for the device architecture.
+bool nestingDetection = false;
+
 namespace {
 using namespace std::chrono_literals;
 constexpr std::uint16_t kCapacity = 128;
