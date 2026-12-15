@@ -10,10 +10,10 @@ else()
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/etl.cmake")
 
-idf_component_register(SRCS "${NODE_SOURCE}" "common/Boot.cpp" "common/TypesProbe.cpp"
+idf_component_register(SRCS "${NODE_SOURCE}" "common/Boot.cpp" "common/TypesProbe.cpp" "common/InterCpuCodecProbe.cpp"
                        INCLUDE_DIRS "."
                        PRIV_INCLUDE_DIRS "${DMX_ETL_PROFILE}" "${DMX_ETL_ROOT}/include"
-                       PRIV_REQUIRES log esp_system heap dmx_types)
+                       PRIV_REQUIRES log esp_system heap dmx_types intercpu_link)
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_20)
 add_subdirectory(lib)
 target_link_libraries(${COMPONENT_LIB} PRIVATE dmx_reusable)

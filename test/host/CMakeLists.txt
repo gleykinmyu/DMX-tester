@@ -21,3 +21,9 @@ target_include_directories(common_types_test PRIVATE
     ../../components/dmx_types/include "${DMX_ETL_PROFILE}" "${DMX_ETL_ROOT}/include")
 target_link_libraries(common_types_test PRIVATE dmx_reusable)
 add_test(NAME common_types COMMAND common_types_test)
+
+add_executable(intercpu_frame_codec_test intercpu_frame_codec_test.cpp)
+target_include_directories(intercpu_frame_codec_test PRIVATE
+    ../../components/intercpu_link/include ../../src/lib)
+target_link_libraries(intercpu_frame_codec_test PRIVATE dmx_reusable)
+add_test(NAME intercpu_frame_codec COMMAND intercpu_frame_codec_test)
