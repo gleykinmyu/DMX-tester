@@ -1,6 +1,6 @@
 # InterCPU Link v0.2 — framing and transport architecture
 
-Status: design baseline plus portable frame codec implementation. UART runtime, eRPC adapter and hardware validation are not implemented. Values below are initial protocol constants and remain subject to measured load/memory tests.
+Status: design baseline plus portable frame codec and session implementation. UART runtime, eRPC adapter and hardware validation are not implemented. Values below are initial protocol constants and remain subject to measured load/memory tests.
 
 ## 1. Physical link
 
@@ -19,7 +19,7 @@ Both nodes are symmetric eRPC peers, but the S3 is the link-session coordinator.
 
 Do not initially use TransportArbitrator or ArbitratedClientManager. Our outer frame identifies RPC request versus reply. Separate custom eRPC transports use separate bounded request and reply mailboxes. RpcClientGate serializes all local generated-client calls: one outstanding synchronous request per node/direction. This avoids multiple callers racing on one ClientManager receive path and avoids coupling the first implementation to upstream arbitration behavior. The opposite node can issue a request concurrently because UART is full duplex and each MCU has its own client and server workers.
 
-Server handlers validate and enqueue short domain commands; they must not make nested synchronous eRPC calls, wait for SD, block on lighting I/O, or call LVGL. Long operations return Accepted plus operation ID and later completion state. The server is single-worker initially. A server transport captures the request correlation ID on receive and echoes it on reply; this is safe only while one server worker processes one request at a time. Preserve that invariant until an explicit request-context design supports concurrency.
+Server handlers validate and enqueue short domain commands; they must not make nested synchronous eRPC calls, wait for SD, block on lighting I/O, or call LVGL. Long operations return Accepted plus operation ID and later completion state. The server is single-worker initially. Each server request has a dedicated context (session, correlation, lease) even with only one worker. Never share a mutable current correlation across workers.
 
 ## 3. Wire frame
 
@@ -50,7 +50,7 @@ Channels and payload caps:
 | RPC | 1 | RPC_REQUEST, RPC_REPLY | 512 | reliable only through call timeout/result; no blind retransmit |
 | Monitor | 2 | MONITOR_SNAPSHOT | 576 | latest-wins/coalescing |
 | Recording | 3 | STREAM_DATA | 576 | ordered, loss visible, receiver backpressure |
-| Playback | 4 | STREAM_DATA | 512 | ordered, credit-controlled prefetch |
+| Playback | 4 | STREAM_DATA | 576 | ordered, credit-controlled prefetch |
 
 Sequence detects loss/duplicates per sender direction and channel. Correlation ID is separate: client assigns it to each RPC request and server echoes it in the reply. This lets the client transport discard a late reply from a timed-out call rather than handing it to the next call. RPC correlation is not the same as frame sequence.
 
@@ -58,7 +58,7 @@ The codec rejects unknown versions/channels/types, invalid channel/type combinat
 
 ## 4. Frame types and handshake
 
-- HELLO: Control, session_id=0. Carries node role, boot ID, protocol major/minor, eRPC IDL version/hash, capabilities and payload/credit limits.
+- HELLO: Control, session_id=0. Carries node role, boot ID, attempt ID, contract compatibility ID, payload cap and incoming RPC window (see section 9); extended feature and credit negotiation is deferred.
 - SESSION_START: Control, nonzero new session ID. Sent by S3 after receiving a compatible HELLO from the current ETH01 boot. Carries both boot IDs and negotiated limits.
 - SESSION_ACK: Control, same session ID and boot IDs. ETH01 repeats ACK if the same SESSION_START is retransmitted.
 - HEARTBEAT: Control, active session only. Initial proposal 500 ms interval, link considered down after 1500 ms without a valid peer heartbeat.
@@ -70,9 +70,9 @@ S3 is coordinator to avoid simultaneous session proposals. ETH01 does not accept
 
 The frame type routes RPC without parsing eRPC's private message header:
 - RPC_REQUEST -> bounded server request mailbox.
-- RPC_REPLY -> current client reply mailbox, matched by correlation_id.
+- RPC_REPLY -> pending client context matched by session and correlation_id (initially one active context).
 - A late or unknown correlation is counted and discarded.
-- Client transport sends RPC_REQUEST with a new nonzero correlation_id; server transport captures it while receiving and echoes it on RPC_REPLY.
+- Client transport sends RPC_REQUEST with a new nonzero correlation_id; server request context captures it while receiving and echoes it on RPC_REPLY.
 - Client transport waits only to a configured deadline (initial default 500 ms). A timeout means outcome unknown, not proof that the remote method did not execute.
 - Server request queue, client reply slot and their buffers are bounded and reserved independently of bulk stream buffers.
 
