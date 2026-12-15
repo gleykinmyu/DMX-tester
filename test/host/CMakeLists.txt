@@ -56,3 +56,8 @@ add_executable(frame_pool_test frame_pool_test.cpp)
 target_include_directories(frame_pool_test PRIVATE ../../components/intercpu_link/include)
 target_link_libraries(frame_pool_test PRIVATE dmx_reusable)
 add_test(NAME frame_pool COMMAND frame_pool_test)
+
+add_executable(tx_scheduler_test tx_scheduler_test.cpp)
+target_include_directories(tx_scheduler_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(tx_scheduler_test PRIVATE dmx_reusable)
+add_test(NAME tx_scheduler COMMAND tx_scheduler_test)

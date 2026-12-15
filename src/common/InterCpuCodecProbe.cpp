@@ -2,6 +2,7 @@
 #include "intercpu/LinkSession.hpp"
 #include "intercpu/PendingRpcTable.hpp"
 #include "intercpu/ChannelRouter.hpp"
+#include "intercpu/TxScheduler.hpp"
 #include <array>
 #include <cstdint>
 namespace {
@@ -24,6 +25,16 @@ void compileInterCpuCodecProbe() {
     intercpu::ChannelRouter router;
     intercpu::LinkSession link{{intercpu::NodeRole::Display, 1, 0, 1, 576, 1}};
     (void)router.route({}, link, 0);
+}
+[[maybe_unused]] void compileTxProbe() {
+    using C = intercpu::ControlFramePool<1>;
+    using R = intercpu::RpcFramePool<1>;
+    using S = intercpu::StreamFramePool<1>;
+    intercpu::TxScheduler<C::Lease, R::Lease, S::Lease, 1, 1, 1> tx;
+    (void)tx.openSession(1, 576);
+    (void)tx.enableData();
+    (void)tx.grant(1, intercpu::Channel::Playback, {1, 576});
+    if (auto f = tx.select()) (void)tx.finish(f->ticket, true);
 }
 static_assert(intercpu::kMaxPayloadSize == 576);
 static_assert(intercpu::kMaxEncodedFrameSize == 606);

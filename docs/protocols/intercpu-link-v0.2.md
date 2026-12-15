@@ -136,3 +136,7 @@ Previous LinkSession firmware/host CI passed in run 49506761388; timer import ho
 ## 12. Buffer ownership and pools (portable first stage)
 
 FrameCodec's decoded FrameView borrows the parser buffer. OwnedFrame<MaxPayload> provides explicit bounded storage and a validated copy boundary. Channel-specific pool aliases use ETL 20.48.1 fixed storage with move-only RAII leases. Control (64), RPC (512), and stream (576) are distinct pool types so bulk traffic cannot consume reserved control/RPC slots. Application capacities remain unset until measured. Pool lease destruction is not cross-task safe by itself: pool access must remain in one serialized owner context or use an external synchronization/release-marshalling adapter. See ../architecture/buffer-ownership-v0.1.md. Production mailboxes, UART DMA lifetime, TX completion retention, server admission, credit return and task synchronization remain unimplemented.
+
+## 13. Portable TX scheduling and credit ledger
+
+See [TX scheduler v0.1](tx-scheduler-v0.1.md). Control priority, independent RPC reply/request queues, bounded RPC burst, packet round robin between credited streams and bounded monitor service. Absolute cumulative frame and byte credits; session-scoped, no delta inflation. In-flight lease retained through driver completion. No UART driver, wire CREDIT payload, RPC cancellation from TX queue, stream ACK/retransmission, receiver admission coupling or task synchronization implemented yet.
