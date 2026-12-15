@@ -9,17 +9,17 @@ struct Pair {
     LinkSession display{{NodeRole::Display, 11, 0, 7, 576, 1}};
     LinkSession engine{{NodeRole::Engine, 22, 0, 7, 544, 3}};
     std::uint32_t ds{}, es{};
-    void begin(std::uint64_t t, std::uint64_t d, std::uint64_t e) {
+    void begin(MISC::time_t t, std::uint64_t d, std::uint64_t e) {
         CHECK(display.begin(d, t)); CHECK(engine.begin(e, t));
     }
     SessionControl send(LinkSession& source, std::uint32_t& seq,
-                        std::uint64_t t, FrameType expected) {
+                        MISC::time_t t, FrameType expected) {
         auto msg = source.poll(t); CHECK(msg.has_value());
         CHECK(msg->header.type == expected);
         msg->header.sequence = ++seq;
         return *msg;
     }
-    void connect(std::uint64_t t, bool loseAck = false) {
+    void connect(MISC::time_t t, bool loseAck = false) {
         auto hello = send(engine, es, t, FrameType::Hello);
         CHECK(display.receive(hello.view(), t) == SessionResult::Accepted);
         auto start = send(display, ds, t, FrameType::SessionStart);
@@ -93,5 +93,11 @@ int main() {
     auto hb2 = reboot.poll(4000); CHECK(hb2.has_value());
     CHECK(p.display.receive(hb2->view(), 4000) == SessionResult::Accepted);
     CHECK(p.display.acceptsData(606) && reboot.acceptsData(606));
-    std::puts("session: handshake, lost ACK, replay, timeout, reboot and compatibility PASS");
+    Pair wrap;
+    constexpr MISC::time_t nearWrap = 0xFFFFFF00u;
+    wrap.begin(nearWrap, 808, 909);
+    wrap.connect(nearWrap);
+    CHECK(!wrap.display.expire(1000));
+    CHECK(wrap.display.expire(1244));
+    std::puts("session: handshake, lost ACK, replay, timeout, reboot, wrap and compatibility PASS");
 }

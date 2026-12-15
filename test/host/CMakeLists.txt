@@ -32,3 +32,7 @@ add_executable(intercpu_session_test intercpu_session_test.cpp)
 target_include_directories(intercpu_session_test PRIVATE ../../components/intercpu_link/include)
 target_link_libraries(intercpu_session_test PRIVATE dmx_reusable)
 add_test(NAME intercpu_session COMMAND intercpu_session_test)
+
+add_executable(ms_timer_test ms_timer_test.cpp)
+target_link_libraries(ms_timer_test PRIVATE dmx_reusable)
+add_test(NAME ms_timer COMMAND ms_timer_test)

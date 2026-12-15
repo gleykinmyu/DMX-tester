@@ -1,6 +1,7 @@
 #pragma once
 
 #include "intercpu/FrameCodec.hpp"
+#include "time/ms_timer.hpp"
 #include <array>
 #include <optional>
 
@@ -14,9 +15,9 @@ enum class SessionResult : std::uint8_t {
     Accepted, Ignored, Malformed, Incompatible, Duplicate, Expired
 };
 
-inline constexpr std::uint64_t kHandshakeRetryMs = 250;
-inline constexpr std::uint64_t kHeartbeatMs = 500;
-inline constexpr std::uint64_t kLinkTimeoutMs = 1500;
+inline constexpr MISC::time_t kHandshakeRetryMs = 250;
+inline constexpr MISC::time_t kHeartbeatMs = 500;
+inline constexpr MISC::time_t kLinkTimeoutMs = 1500;
 inline constexpr std::size_t kSessionPayloadSize = 40;
 
 struct PeerIdentity {
@@ -42,7 +43,7 @@ public:
         local_.attemptId = 0;
     }
 
-    [[nodiscard]] bool begin(std::uint64_t freshAttempt, std::uint64_t nowMs) noexcept {
+    [[nodiscard]] bool begin(std::uint64_t freshAttempt, MISC::time_t nowMs) noexcept {
         if (state_ != LinkState::Down || freshAttempt == 0 ||
             freshAttempt == local_.attemptId || !validIdentity(local_, false))
             return false;
@@ -59,6 +60,8 @@ public:
         sessionId_ = 0;
         peer_ = {};
         heartbeatSeen_ = false;
+        phaseTimer_.stop();
+        txTimer_.stop();
     }
 
     [[nodiscard]] LinkState state() const noexcept { return state_; }
@@ -76,16 +79,17 @@ public:
     }
 
     // Call before processing incoming data as well as on periodic owner ticks.
-    [[nodiscard]] bool expire(std::uint64_t nowMs) noexcept {
-        if (state_ == LinkState::Down || nowMs - phaseSince_ < kLinkTimeoutMs) return false;
+    [[nodiscard]] bool expire(MISC::time_t nowMs) noexcept {
+        if (state_ == LinkState::Down || !phaseTimer_.timedOut(nowMs)) return false;
         reset();
         return true;
     }
 
     // At most one small control message per poll. Caller assigns link sequence
     // at TX dispatch; enqueue failure is recovered by the next periodic poll.
-    [[nodiscard]] std::optional<SessionControl> poll(std::uint64_t nowMs) noexcept {
-        if (expire(nowMs) || state_ == LinkState::Down || nowMs < nextTx_) return {};
+    [[nodiscard]] std::optional<SessionControl> poll(MISC::time_t nowMs) noexcept {
+        if (expire(nowMs) || state_ == LinkState::Down ||
+            (txTimer_.isRunning() && !txTimer_.timedOut(nowMs))) return {};
         FrameType type{};
         switch (state_) {
         case LinkState::Discover: type = FrameType::Hello; break;
@@ -95,7 +99,7 @@ public:
         case LinkState::Ready: type = FrameType::Heartbeat; break;
         case LinkState::Down: return {};
         }
-        nextTx_ = nowMs + (type == FrameType::Heartbeat ? kHeartbeatMs : kHandshakeRetryMs);
+        (void)txTimer_.start(nowMs, type == FrameType::Heartbeat ? kHeartbeatMs : kHandshakeRetryMs);
         SessionControl out{};
         out.header.type = type;
         out.header.sessionId = type == FrameType::Hello ? 0 : sessionId_;
@@ -111,7 +115,7 @@ public:
         return out;
     }
 
-    [[nodiscard]] SessionResult receive(const FrameView& frame, std::uint64_t nowMs) noexcept {
+    [[nodiscard]] SessionResult receive(const FrameView& frame, MISC::time_t nowMs) noexcept {
         if (expire(nowMs)) return SessionResult::Expired;
         if (state_ == LinkState::Down) return SessionResult::Ignored;
         const auto& h = frame.header;
@@ -174,7 +178,7 @@ public:
         heartbeatSeen_ = true;
         lastHeartbeatSequence_ = h.sequence;
         if (!ready()) enter(LinkState::Ready, nowMs);
-        else phaseSince_ = nowMs;
+        else (void)phaseTimer_.start(nowMs, kLinkTimeoutMs);
         return SessionResult::Accepted;
     }
 
@@ -190,17 +194,17 @@ private:
             peer_.attemptId == p.attemptId && peer_.contractId == p.contractId &&
             peer_.maxPayload == p.maxPayload && peer_.incomingRpcWindow == p.incomingRpcWindow;
     }
-    void enter(LinkState state, std::uint64_t nowMs) noexcept {
+    void enter(LinkState state, MISC::time_t nowMs) noexcept {
         state_ = state;
-        phaseSince_ = nowMs;
-        nextTx_ = nowMs;
+        (void)phaseTimer_.start(nowMs, kLinkTimeoutMs);
+        txTimer_.stop(); // Immediately due on next poll.
     }
     PeerIdentity local_{};
     PeerIdentity peer_{};
     LinkState state_{LinkState::Down};
     std::uint64_t sessionId_{};
-    std::uint64_t phaseSince_{};
-    std::uint64_t nextTx_{};
+    MISC::MsTimer phaseTimer_{};
+    MISC::MsTimer txTimer_{};
     std::uint32_t lastHeartbeatSequence_{};
     bool heartbeatSeen_{};
 };
