@@ -40,7 +40,7 @@ Decoded frame layout:
 | 22 | N | payload | channel-bounded |
 | 22+N | 4 | CRC32C | Castagnoli, init/final XOR 0xFFFFFFFF |
 
-Header size 22 bytes. Maximum payload 512 bytes. Maximum decoded frame 538 bytes. Maximum COBS frame including delimiter 542 bytes. Worst-case 542 bytes occupies about 5.9 ms at 921600 8N1, so a bulk frame cannot monopolize the wire for longer than that (excluding scheduler/driver delays).
+Header size 22 bytes. Maximum payload 576 bytes. Maximum decoded frame 602 bytes. Maximum COBS frame including delimiter 606 bytes. Worst-case 606 bytes occupies about 6.6 ms at 921600 8N1, so a bulk frame cannot monopolize the wire for longer than that (excluding scheduler/driver delays).
 
 Channels and payload caps:
 
@@ -48,8 +48,8 @@ Channels and payload caps:
 |---|---:|---|---:|---|
 | Control | 0 | HELLO, SESSION_START, SESSION_ACK, HEARTBEAT, STREAM_ACK/NACK/CREDIT | 64 | highest priority |
 | RPC | 1 | RPC_REQUEST, RPC_REPLY | 512 | reliable only through call timeout/result; no blind retransmit |
-| Monitor | 2 | MONITOR_SNAPSHOT | 128 | latest-wins/coalescing |
-| Recording | 3 | STREAM_DATA | 512 | ordered, loss visible, receiver backpressure |
+| Monitor | 2 | MONITOR_SNAPSHOT | 576 | latest-wins/coalescing |
+| Recording | 3 | STREAM_DATA | 576 | ordered, loss visible, receiver backpressure |
 | Playback | 4 | STREAM_DATA | 512 | ordered, credit-controlled prefetch |
 
 Sequence detects loss/duplicates per sender direction and channel. Correlation ID is separate: client assigns it to each RPC request and server echoes it in the reply. This lets the client transport discard a late reply from a timed-out call rather than handing it to the next call. RPC correlation is not the same as frame sequence.
@@ -64,7 +64,7 @@ The codec rejects unknown versions/channels/types, invalid channel/type combinat
 - HEARTBEAT: Control, active session only. Initial proposal 500 ms interval, link considered down after 1500 ms without a valid peer heartbeat.
 - STREAM_ACK/NACK/CREDIT: Control frames describing a channel and its transfer sequence/receiver capacity. Their exact payload schema is a follow-up item.
 
-S3 is coordinator to avoid simultaneous session proposals. ETH01 does not accept data channels until it has received a valid SESSION_START and then a matching S3 HEARTBEAT. S3 enters READY after matching SESSION_ACK. ETH01 enters READY after that heartbeat. On either boot-ID change, protocol mismatch, heartbeat timeout or explicit reset, invalidate the session, clear channel queues and outstanding RPC state, discard old-session frames and restart HELLO. Generate a fresh random session ID for every new negotiation. Never replay state-changing RPC calls automatically after reconnect; query authoritative state.
+S3 is coordinator to avoid simultaneous session proposals. ETH01 does not accept data channels until it has received a valid SESSION_START and then a matching S3 HEARTBEAT. S3 waits for a matching ETH01 HEARTBEAT after SESSION_ACK. ETH01 enters READY on the S3 heartbeat and sends its own heartbeat first. Unbound HELLO during a live session is ignored to prevent delayed HELLO from tearing down current state. Reboot or lost peer is detected by heartbeat timeout (or an explicit local reset). Invalidate session, queues, pending RPC and credits; discard old-session frames and restart HELLO. Generate a fresh random session ID for every new negotiation. Never replay state-changing RPC calls automatically after reconnect; query authoritative state.
 
 ## 5. Routing and eRPC transport
 
@@ -84,7 +84,7 @@ ClientManager and BasicCodecFactory configuration still need an ESP-IDF-specific
 - RPC is next priority.
 - Recording and playback use a fair weighted/deficit scheduler so neither local bulk queue starves the other.
 - Monitor snapshots are lowest priority and may be replaced by a newer snapshot before transmission.
-- One frame is non-preemptible once UART transmission begins. The 512-byte cap bounds this blocking interval.
+- One frame is non-preemptible once UART transmission begins. The 576-byte cap bounds this blocking interval.
 - Reserve control and RPC queue/buffer capacity; bulk queues cannot consume it.
 - Recording/playback use receiver-advertised byte credits. Credit is returned only when the relevant downstream buffer is released. For recording, link acceptance and durable SD write acknowledgement are distinct: storage failure must stop/mark the recording incomplete, never silently report success.
 - Reliable stream retransmission/window policy and exact ACK/credit payloads remain to be designed and tested. Do not implement unbounded retries.
@@ -108,4 +108,14 @@ Counters: UART RX overflow, COBS errors, CRC errors, invalid header/version/type
 5. ESP-IDF UART driver integration in PlatformIO; verify S3 UART0 console routing and ETH01 UART1 pins, RX overflow and reboot recovery.
 6. Hardware tests under simultaneous Art-Net/DMX, recording and playback loads; measure latency, throughput, free heap, largest block and task stack high-water marks.
 
-No UART driver, session machine, retransmission, eRPC transport adapter or hardware test is part of this change.
+No UART driver, retransmission, eRPC transport adapter or hardware test is implemented yet.
+
+## 9. LinkSession implementation and RPC scalability
+
+Portable single-owner state machine in LinkSession.hpp. Down, Discover, AwaitAck, AwaitConfirm, AwaitPeerHeartbeat, Ready. The owner injects monotonic milliseconds and a fresh random nonzero boot ID (per boot) and attempt ID (per negotiation, never reuse); coordinator attempt ID is the session ID. No random generation or waiting inside LinkSession. Fresh local attempt is mandatory after expiry/reset. Poll retries control every 250 ms during discovery/START/ACK, heartbeat every 500 ms, expires after 1500 ms without phase progress or a new matching heartbeat. Owner must call expire before accepting data, flush old queued frames on state loss, and send confirmation heartbeat before application data. Duplicate/out-of-order heartbeat sequence does not refresh timeout. Sequence arithmetic uses modulo 2^32, half-range rule. A peer can reset without immediate detection; old in-flight traffic cannot be revoked remotely until reset is observed. No commands accepted before Ready.
+
+Control payload for HELLO/START/ACK/HEARTBEAT (40 bytes): role u8 at 0 (display=1, engine=2), sender boot u64 at 1, sender attempt u64 at 9, target boot u64 at 17, target attempt u64 at 25, contract ID u32 at 33 (exact equality for this initial protocol), max payload u16 at 37, incoming RPC window u8 at 39. HELLO has zero target fields and session. START binds both attempts, ACK and heartbeat must match. All multibyte fields LE. Protocol minor/features/credits not yet negotiated; contract ID changes for incompatible schemas. Advertised incoming RPC window is separate from worker count and local outgoing capacity. Initial production value 1; test advertises 3 to verify future capability. Effective TX payload is min(local cap, peer cap, channel cap).
+
+RPC scalability requirement: route by (session ID, initiator direction, correlation ID), never a mutable global current-request variable. Correlation is scoped to initiating node/session, never zero, never reused in session; re-establish session before wrap. Pending calls use a bounded table with compile-time maximum and negotiated active limit (initially 1). Each entry owns its deadline, result/transport status, expected eRPC reply identity and message lease. Server receives a per-request context (session/correlation/lease) and worker owns it until reply or release; reply order may differ from invocation order. One ClientManager per concurrently active lane or an explicitly verified thread-safe manager; do not share unprotected sequence/codec state. Increase concurrency only after measuring memory and preserving single-owner domain mutations; no nested synchronous RPC. Cancellation is local, does not imply remote rollback. Reserve reply capacity before accepting work. No implementation of table/router yet.
+
+576-byte stream cap replaces 512/128 provisional caps to allow a complete 512-slot normalized DMX frame plus up to 64 bytes of stream metadata without fragmentation. RPC remains 512 bytes; control remains 64. Normalized stream format not frozen. COBS rejects embedded zeros; tests add max-size packet and actual CRC corruption. CI run 49502595884 and PR run 49502602463 passed the previous codec revision; updated codec/session CI pending.

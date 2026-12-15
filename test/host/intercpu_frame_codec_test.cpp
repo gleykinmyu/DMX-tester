@@ -80,5 +80,21 @@ int main() {
     if (!frameRoundTrip()) return 3;
     if (!crcAndVersion()) return 4;
     if (!rejectsInvalidInputs()) return 5;
+    std::array<std::uint8_t, 2> embeddedZero{2, 0};
+    std::size_t decoded = 0;
+    if (util::cobs::decodeInPlace(embeddedZero, decoded) != util::cobs::Status::MalformedInput) return 6;
+    std::array<std::uint8_t, kMaxPayloadSize> payload{};
+    payload.fill(0xFF);
+    std::array<std::uint8_t, kMaxRawFrameSize> raw{};
+    std::array<std::uint8_t, kMaxEncodedFrameSize> encoded{};
+    std::size_t n = 0;
+    FrameHeader h{kProtocolVersion, Channel::Monitor, FrameType::MonitorSnapshot, 0, 1, 1, 0};
+    if (encodeFrame({h, payload}, raw, encoded, n) != CodecStatus::Ok) return 7;
+    auto good = decodeFrameInPlace({encoded.data(), n - 1});
+    if (good.status != CodecStatus::Ok || good.frame.payload.size() != payload.size() ||
+        std::memcmp(good.frame.payload.data(), payload.data(), payload.size()) != 0) return 8;
+    raw[kHeaderSize] ^= 1;
+    if (util::cobs::encode(raw, encoded, n) != util::cobs::Status::Ok) return 9;
+    if (decodeFrameInPlace({encoded.data(), n}).status != CodecStatus::BadCrc) return 10;
     return 0;
 }

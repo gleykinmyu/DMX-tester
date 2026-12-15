@@ -1,4 +1,5 @@
 #include "intercpu/FrameCodec.hpp"
+#include "intercpu/LinkSession.hpp"
 #include <array>
 #include <cstdint>
 namespace {
@@ -12,6 +13,6 @@ void compileInterCpuCodecProbe() {
     (void)intercpu::decodeFrameInPlace(
         std::span<std::uint8_t>{encoded.data(), written == 0 ? 0 : written - 1});
 }
-static_assert(intercpu::kMaxPayloadSize == 512);
-static_assert(intercpu::kMaxEncodedFrameSize == 542);
+static_assert(intercpu::kMaxPayloadSize == 576);
+static_assert(intercpu::kMaxEncodedFrameSize == 606);
 }

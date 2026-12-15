@@ -9,7 +9,7 @@ namespace intercpu {
 inline constexpr std::uint8_t kProtocolVersion = 1;
 inline constexpr std::size_t kHeaderSize = 22;
 inline constexpr std::size_t kCrcSize = 4;
-inline constexpr std::size_t kMaxPayloadSize = 512;
+inline constexpr std::size_t kMaxPayloadSize = 576;
 inline constexpr std::size_t kMaxRawFrameSize = kHeaderSize + kMaxPayloadSize + kCrcSize;
 inline constexpr std::size_t kMaxCobsFrameSize = kMaxRawFrameSize + (kMaxRawFrameSize / 254u) + 1u;
 inline constexpr std::size_t kMaxEncodedFrameSize = kMaxCobsFrameSize + 1u;
@@ -39,9 +39,9 @@ struct DecodeResult { CodecStatus status{CodecStatus::LengthMismatch}; FrameView
     switch (channel) {
     case Channel::Control: return 64;
     case Channel::Rpc: return 512;
-    case Channel::Monitor: return 128;
-    case Channel::Recording: return 512;
-    case Channel::Playback: return 512;
+    case Channel::Monitor: return kMaxPayloadSize;
+    case Channel::Recording: return kMaxPayloadSize;
+    case Channel::Playback: return kMaxPayloadSize;
     }
     return 0;
 }
@@ -151,6 +151,6 @@ inline void write64(std::uint8_t* p, std::uint64_t v) noexcept {
     if (actual != expected) return {CodecStatus::BadCrc, {}};
     return {CodecStatus::Ok, FrameView{h, {raw + kHeaderSize, payloadSize}}};
 }
-static_assert(kMaxRawFrameSize == 538);
-static_assert(kMaxEncodedFrameSize == 542);
+static_assert(kMaxRawFrameSize == 602);
+static_assert(kMaxEncodedFrameSize == 606);
 } // namespace intercpu

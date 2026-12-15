@@ -27,3 +27,8 @@ target_include_directories(intercpu_frame_codec_test PRIVATE
     ../../components/intercpu_link/include ../../src/lib)
 target_link_libraries(intercpu_frame_codec_test PRIVATE dmx_reusable)
 add_test(NAME intercpu_frame_codec COMMAND intercpu_frame_codec_test)
+
+add_executable(intercpu_session_test intercpu_session_test.cpp)
+target_include_directories(intercpu_session_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(intercpu_session_test PRIVATE dmx_reusable)
+add_test(NAME intercpu_session COMMAND intercpu_session_test)
