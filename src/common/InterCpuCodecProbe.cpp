@@ -1,5 +1,7 @@
 #include "intercpu/FrameCodec.hpp"
 #include "intercpu/LinkSession.hpp"
+#include "intercpu/PendingRpcTable.hpp"
+#include "intercpu/ChannelRouter.hpp"
 #include <array>
 #include <cstdint>
 namespace {
@@ -12,6 +14,16 @@ void compileInterCpuCodecProbe() {
     (void)intercpu::encodeFrame({header, {}}, raw, encoded, written);
     (void)intercpu::decodeFrameInPlace(
         std::span<std::uint8_t>{encoded.data(), written == 0 ? 0 : written - 1});
+}
+[[maybe_unused]] void compileRouterProbe() {
+    intercpu::PendingRpcTable<1> pending;
+    (void)pending.openSession(1, 1);
+    const auto call = pending.start(0, 500);
+    (void)pending.acceptReply(call.key, 1);
+    (void)pending.take(call.key);
+    intercpu::ChannelRouter router;
+    intercpu::LinkSession link{{intercpu::NodeRole::Display, 1, 0, 1, 576, 1}};
+    (void)router.route({}, link, 0);
 }
 static_assert(intercpu::kMaxPayloadSize == 576);
 static_assert(intercpu::kMaxEncodedFrameSize == 606);
