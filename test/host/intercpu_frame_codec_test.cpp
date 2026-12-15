@@ -61,7 +61,7 @@ bool rejectsInvalidInputs() {
     std::array<std::uint8_t, kMaxEncodedFrameSize> encoded{};
     std::size_t n = 0;
     FrameHeader rpc{kProtocolVersion, Channel::Rpc, FrameType::RpcRequest, 0, 1, 0, 0};
-    if (encodeFrame({rpc, oversized}, raw, encoded, n) != CodecStatus::InvalidCorrelation) return false;
+    if (encodeFrame({rpc, {}}, raw, encoded, n) != CodecStatus::InvalidCorrelation) return false;
     rpc.correlationId = 1;
     if (encodeFrame({rpc, oversized}, raw, encoded, n) != CodecStatus::PayloadTooLarge) return false;
     FrameHeader control{kProtocolVersion, Channel::Control, FrameType::Heartbeat, 0, 1, 0, 0};
