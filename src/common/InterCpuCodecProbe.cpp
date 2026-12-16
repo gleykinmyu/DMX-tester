@@ -3,6 +3,7 @@
 #include "intercpu/PendingRpcTable.hpp"
 #include "intercpu/ChannelRouter.hpp"
 #include "intercpu/TxScheduler.hpp"
+#include "intercpu/RpcChannel.hpp"
 #include <array>
 #include <cstdint>
 namespace {
@@ -35,6 +36,17 @@ void compileInterCpuCodecProbe() {
     (void)tx.enableData();
     (void)tx.grant(1, intercpu::Channel::Playback, {1, 576});
     if (auto f = tx.select()) (void)tx.finish(f->ticket, true);
+}
+[[maybe_unused]] void compileRpcChannelProbe() {
+    using P = intercpu::RpcFramePool<1>;
+    using T = intercpu::TxScheduler<intercpu::ControlFramePool<1>::Lease, P::Lease,
+                                    intercpu::StreamFramePool<1>::Lease, 1, 1, 1>;
+    P outgoing, replies, incoming;
+    T tx;
+    intercpu::RpcChannel<1,T> rpc(tx,outgoing,replies,incoming);
+    (void)rpc.open(1,1);
+    rpc.tick(0);
+    rpc.close();
 }
 static_assert(intercpu::kMaxPayloadSize == 576);
 static_assert(intercpu::kMaxEncodedFrameSize == 606);

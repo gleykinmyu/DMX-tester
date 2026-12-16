@@ -140,3 +140,7 @@ FrameCodec's decoded FrameView borrows the parser buffer. OwnedFrame<MaxPayload>
 ## 13. Portable TX scheduling and credit ledger
 
 See [TX scheduler v0.1](tx-scheduler-v0.1.md). Control priority, independent RPC reply/request queues, bounded RPC burst, packet round robin between credited streams and bounded monitor service. Absolute cumulative frame and byte credits; session-scoped, no delta inflation. In-flight lease retained through driver completion. No UART driver, wire CREDIT payload, RPC cancellation from TX queue, stream ACK/retransmission, receiver admission coupling or task synchronization implemented yet.
+
+## 14. RPC integration
+
+See [RPC channel v0.1](rpc-channel-v0.1.md). Portable RpcChannel reserves reply storage, filters expired queued requests and keeps per-call identity. The eRPC Transport wrappers depend on a bounded worker-to-owner Port; actual host and ESP-IDF port integration follow. Stream credit wire schema remains open.

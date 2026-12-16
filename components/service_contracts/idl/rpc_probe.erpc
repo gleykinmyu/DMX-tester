@@ -1,0 +1,7 @@
+// Temporary integration contract. Both nodes may implement the same service.
+// No production service or method IDs are frozen by this probe.
+interface SystemProbe
+{
+    echo(uint32 value) -> uint32
+    getBootId() -> uint64
+}

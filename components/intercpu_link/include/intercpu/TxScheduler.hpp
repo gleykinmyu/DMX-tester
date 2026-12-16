@@ -68,6 +68,20 @@ public:
         // Keep in-flight lease until UART confirms completion/cancellation.
     }
 
+    // Remove only queued requests; in-flight frames cannot be recalled.
+    template<class Predicate>
+    std::size_t discardRequestsIf(Predicate shouldDiscard) noexcept {
+        const auto count = requests_.size();
+        std::size_t removed = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            RpcLease lease = std::move(requests_.front());
+            requests_.pop();
+            if (shouldDiscard(lease->header())) ++removed;
+            else requests_.push(std::move(lease));
+        }
+        return removed;
+    }
+
     [[nodiscard]] bool busy() const noexcept { return inFlight_.index() != 0; }
 
     [[nodiscard]] TxEnqueueStatus enqueue(ControlLease& frame) noexcept {

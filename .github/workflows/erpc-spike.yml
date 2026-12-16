@@ -1,0 +1,46 @@
+name: eRPC integration spike
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  erpc-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install native generator prerequisites
+        run: sudo apt-get update && sudo apt-get install -y bison flex libfl-dev
+      - name: Build and install pinned erpcgen
+        run: |
+          make -C third_party/erpc/erpcgen -j2 build=release install PREFIX="$RUNNER_TEMP/erpc-tools"
+          "$RUNNER_TEMP/erpc-tools/bin/erpcgen" --version
+      - name: Generate typed probe interfaces
+        run: python3 tools/generate_rpc.py --erpcgen "$RUNNER_TEMP/erpc-tools/bin/erpcgen"
+      - name: Compile generated C++ interface and shims
+        shell: bash
+        run: |
+          mkdir -p build-rpc/objects
+          includes=(-Ibuild-rpc/generated)
+          for dir in config infra port setup transports; do
+            includes+=("-Ithird_party/erpc/erpc_c/$dir")
+          done
+          for kind in interface client server; do
+            c++ -std=c++20 -pthread "${includes[@]}" -c "build-rpc/generated/rpc_probe_${kind}.cpp" -o "build-rpc/objects/${kind}.o"
+          done
+      - name: Build native upstream runtime
+        run: make -C third_party/erpc/erpc_c -j2 build=release
+      - name: Link and execute bounded host RPC test
+        shell: bash
+        run: |
+          includes=(-Ibuild-rpc/generated)
+          for dir in config infra port setup transports; do
+            includes+=("-Ithird_party/erpc/erpc_c/$dir")
+          done
+          lib=$(find third_party/erpc/Release -name liberpc.a -type f -print -quit)
+          test -n "$lib"
+          c++ -std=c++20 -pthread "${includes[@]}" test/host/rpc_roundtrip_test.cpp \
+            build-rpc/objects/interface.o build-rpc/objects/client.o build-rpc/objects/server.o \
+            "$lib" -o build-rpc/rpc_roundtrip_test
+          timeout 20s build-rpc/rpc_roundtrip_test

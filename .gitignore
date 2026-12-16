@@ -8,3 +8,5 @@ sdkconfig.old
 sdkconfig.*.old
 managed_components/
 .vscode/
+
+build-rpc/

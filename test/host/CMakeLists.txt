@@ -61,3 +61,8 @@ add_executable(tx_scheduler_test tx_scheduler_test.cpp)
 target_include_directories(tx_scheduler_test PRIVATE ../../components/intercpu_link/include)
 target_link_libraries(tx_scheduler_test PRIVATE dmx_reusable)
 add_test(NAME tx_scheduler COMMAND tx_scheduler_test)
+
+add_executable(rpc_channel_test rpc_channel_test.cpp)
+target_include_directories(rpc_channel_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(rpc_channel_test PRIVATE dmx_reusable)
+add_test(NAME rpc_channel COMMAND rpc_channel_test)
