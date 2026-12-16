@@ -20,13 +20,18 @@ int main() {
     CHECK(ch.start(bytes,a,0,500).status==RpcIoStatus::Busy);
     auto request = tx.select(); CHECK(request);
     CHECK(tx.finish(request->ticket,true)==TxFinishStatus::Ok);
+    auto second = tx.select(); CHECK(second && second->frame.header.correlationId==y.key.correlation.value());
+    CHECK(tx.finish(second->ticket,true)==TxFinishStatus::Ok);
     auto replyHeader = FrameHeader{kProtocolVersion,Channel::Rpc,FrameType::RpcReply,0,10,1,y.key.correlation.value()};
     CHECK(ch.receive({replyHeader,bytes},a,1)==RpcIoStatus::Invalid);
     CHECK(ch.receive({replyHeader,bytes},b,1)==RpcIoStatus::Ok);
     std::size_t used=0;
     CHECK(ch.takeReply(y.key,dest,used,1)==RpcIoStatus::Ok && used==8 && dest==bytes);
-    // Expired queued calls are removed before TX selection; no second frame.
+    auto queued = ch.start(bytes,b,1,499);
+    CHECK(queued.status==RpcIoStatus::Ok && outgoing.inUse()==1);
+    // Expired queued call is removed before TX selection.
     ch.tick(500); CHECK(!tx.select() && outgoing.inUse()==0);
+    CHECK(ch.takeReply(queued.key,dest,used,500)==RpcIoStatus::Timeout);
     CHECK(ch.takeReply(x.key,dest,used,500)==RpcIoStatus::Timeout && replies.inUse()==0);
     replyHeader.correlationId=x.key.correlation.value();
     CHECK(ch.receive({replyHeader,bytes},a,501)==RpcIoStatus::Unknown);

@@ -44,3 +44,16 @@ jobs:
             build-rpc/objects/interface.o build-rpc/objects/client.o build-rpc/objects/server.o \
             "$lib" -o build-rpc/rpc_roundtrip_test
           timeout 20s build-rpc/rpc_roundtrip_test
+      - name: Link and execute eRPC shared InterCPU link test
+        shell: bash
+        run: |
+          includes=(-Ibuild-rpc/generated -Icomponents/erpc_adapter/include -Icomponents/intercpu_link/include -Isrc/lib -Iconfig/etl -Ithird_party/etl/include)
+          for dir in config infra port setup transports; do
+            includes+=("-Ithird_party/erpc/erpc_c/$dir")
+          done
+          lib=$(find third_party/erpc/Release -name liberpc.a -type f -print -quit)
+          test -n "$lib"
+          c++ -std=c++20 -pthread "${includes[@]}" test/host/rpc_shared_link_test.cpp \
+            build-rpc/objects/interface.o build-rpc/objects/client.o build-rpc/objects/server.o \
+            "$lib" -o build-rpc/rpc_shared_link_test
+          timeout 20s build-rpc/rpc_shared_link_test
