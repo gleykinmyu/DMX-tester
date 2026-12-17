@@ -2,7 +2,8 @@
 // and router in both directions. Host-only owner lock and simulated UART.
 #include "rpc_probe_client.hpp"
 #include "rpc_probe_server.hpp"
-#include "erpc_basic_codec.hpp"
+#include "rpc/FixedFactories.hpp"
+#include "rpc/RuntimeProbe.hpp"
 #include "erpc_client_manager.h"
 #include "erpc_simple_server.hpp"
 #include "rpc/ErpcTransport.hpp"
@@ -19,31 +20,11 @@
 #include <mutex>
 #include <thread>
 
-bool nestingDetection = false;
 namespace {
 using namespace std::chrono_literals;
 using namespace intercpu;
 constexpr std::uint16_t kCapacity = 128;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); std::abort(); } } while(false)
-
-// Each owner has exactly one synchronous request in flight.
-class FixedBufferFactory final : public erpc::MessageBufferFactory {
-public:
-    erpc::MessageBuffer create() override {
-        if (busy_) return {};
-        busy_ = true;
-        return {storage_.data(), kCapacity};
-    }
-    void dispose(erpc::MessageBuffer* msg) override {
-        if (!busy_ || msg == nullptr || msg->get() != storage_.data())
-            std::abort();
-        busy_ = false;
-    }
-    bool idle() const noexcept { return !busy_; }
-private:
-    std::array<std::uint8_t, kCapacity> storage_{};
-    bool busy_{};
-};
 
 thread_local erpc_status_t lastError = kErpcStatus_Success;
 void onError(erpc_status_t status, std::uint32_t) { lastError = status; }
@@ -197,8 +178,8 @@ private: Wire& w_; Node& n_;
 
 void serve(Port& p,Probe& impl) {
     rpc::ServerTransport<Port> transport(p);
-    FixedBufferFactory buffers;
-    erpc::BasicCodecFactory codecs;
+    rpc::FixedBufferFactory<kCapacity> buffers;
+    rpc::FixedCodecFactory codecs;
     erpcShim::SystemProbe_service service(&impl);
     erpc::SimpleServer server;
     server.setTransport(&transport); server.setMessageBufferFactory(&buffers);
@@ -208,13 +189,13 @@ void serve(Port& p,Probe& impl) {
         transport.finishRequest();
         CHECK(status==kErpcStatus_Success);
     }
-    CHECK(buffers.idle());
+    CHECK(buffers.idle() && codecs.idle());
 }
 
 void call(Port& p,std::barrier<>& start,std::uint64_t remoteBoot,std::uint32_t marker,bool lose) {
     rpc::ClientTransport<Port> transport(p);
-    FixedBufferFactory buffers;
-    erpc::BasicCodecFactory codecs;
+    rpc::FixedBufferFactory<kCapacity> buffers;
+    rpc::FixedCodecFactory codecs;
     erpc::ClientManager manager;
     manager.setTransport(&transport); manager.setMessageBufferFactory(&buffers);
     manager.setCodecFactory(&codecs); manager.setErrorHandler(onError);
@@ -231,11 +212,12 @@ void call(Port& p,std::barrier<>& start,std::uint64_t remoteBoot,std::uint32_t m
     } else CHECK(value==marker+1 && lastError==kErpcStatus_Success);
     lastError=kErpcStatus_Success;
     CHECK(client.echo(marker+2)==marker+2 && lastError==kErpcStatus_Success);
-    CHECK(buffers.idle());
+    CHECK(buffers.idle() && codecs.idle());
 }
 } // namespace
 int main() {
     etl::set_assert_function([](const etl::exception&){std::abort();});
+    CHECK(rpc::runtimeProbe());
     Wire wire; wire.open();
     Port display(wire,wire.display),engine(wire,wire.engine);
     Probe displayImpl(11),engineImpl(22);

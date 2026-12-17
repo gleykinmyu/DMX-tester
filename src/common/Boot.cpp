@@ -1,5 +1,6 @@
 #include "common/Boot.hpp"
 #include "common/EtlProbe.hpp"
+#include "rpc/RuntimeProbe.hpp"
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -30,5 +31,10 @@ void reportBoot(NodeRole role) {
         std::abort();
     }
     ESP_LOGI("boot", "ETL integration probe passed");
+    if (!rpc::runtimeProbe()) {
+        ESP_LOGE("boot", "eRPC runtime loopback failed");
+        std::abort();
+    }
+    ESP_LOGI("boot", "eRPC runtime loopback passed");
 }
 }

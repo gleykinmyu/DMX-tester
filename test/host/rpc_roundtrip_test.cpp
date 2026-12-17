@@ -2,7 +2,8 @@
 // paths. It does NOT validate the upstream shared-channel TransportArbitrator.
 #include "rpc_probe_client.hpp"
 #include "rpc_probe_server.hpp"
-#include "erpc_basic_codec.hpp"
+#include "rpc/FixedFactories.hpp"
+#include "rpc/RuntimeProbe.hpp"
 #include "erpc_client_manager.h"
 #include "erpc_simple_server.hpp"
 #include "erpc_transport.hpp"
@@ -18,10 +19,6 @@
 #include <mutex>
 #include <thread>
 
-// Generated eRPC service shims reference this flag when nested-call detection
-// is enabled by the upstream default configuration. Nested calls are disabled
-// in this probe and will be designed explicitly for the device architecture.
-bool nestingDetection = false;
 
 namespace {
 using namespace std::chrono_literals;
@@ -77,25 +74,6 @@ private:
     unsigned sends_{};
 };
 
-// Each owner has exactly one synchronous request in flight.
-class FixedBufferFactory final : public erpc::MessageBufferFactory {
-public:
-    erpc::MessageBuffer create() override {
-        if (busy_) return {};
-        busy_ = true;
-        return {storage_.data(), kCapacity};
-    }
-    void dispose(erpc::MessageBuffer* msg) override {
-        if (!busy_ || msg == nullptr || msg->get() != storage_.data())
-            std::abort();
-        busy_ = false;
-    }
-    bool idle() const noexcept { return !busy_; }
-private:
-    std::array<std::uint8_t, kCapacity> storage_{};
-    bool busy_{};
-};
-
 thread_local erpc_status_t lastError = kErpcStatus_Success;
 void onError(erpc_status_t status, std::uint32_t) { lastError = status; }
 
@@ -120,8 +98,8 @@ bool exercise(std::barrier<>& start, std::uint64_t boot, std::uint32_t marker,
     Mailbox requests, replies;
     Endpoint clientTransport(replies, requests, 500ms);
     Endpoint serverTransport(requests, replies, 5s, injectLoss ? 3 : 0);
-    FixedBufferFactory clientBuffers, serverBuffers;
-    erpc::BasicCodecFactory clientCodecs, serverCodecs;
+    rpc::FixedBufferFactory<kCapacity> clientBuffers, serverBuffers;
+    rpc::FixedCodecFactory clientCodecs, serverCodecs;
     erpc::ClientManager manager;
     manager.setTransport(&clientTransport);
     manager.setMessageBufferFactory(&clientBuffers);
@@ -168,7 +146,7 @@ bool exercise(std::barrier<>& start, std::uint64_t boot, std::uint32_t marker,
     ok = ok && lastError == kErpcStatus_Success && d == marker + 2;
     worker.join();
     ok = ok && serverStatus == kErpcStatus_Success && impl.echoCalls == 3 &&
-         clientBuffers.idle() && serverBuffers.idle();
+         clientBuffers.idle() && serverBuffers.idle() && clientCodecs.idle() && serverCodecs.idle();
     std::printf("boot=%llu injected_loss=%d error=%d elapsed_ms=%lld result=%s\n",
                 static_cast<unsigned long long>(boot), injectLoss,
                 static_cast<int>(error),
