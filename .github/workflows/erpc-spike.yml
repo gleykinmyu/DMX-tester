@@ -11,7 +11,9 @@ jobs:
         with:
           submodules: recursive
       - name: Install native generator prerequisites
-        run: sudo apt-get update && sudo apt-get install -y bison flex libfl-dev
+        run: |
+          sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y bison flex libfl-dev
       - name: Build and install pinned erpcgen
         run: |
           make -C third_party/erpc/erpcgen -j2 build=release install PREFIX="$RUNNER_TEMP/erpc-tools"
