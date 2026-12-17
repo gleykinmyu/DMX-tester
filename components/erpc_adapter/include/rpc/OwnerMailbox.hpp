@@ -2,6 +2,10 @@
 #include "rpc/LinkPump.hpp"
 #include <atomic>
 #include <cstring>
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/portmacro.h"
+#endif
 
 namespace rpc {
 // One producer (RPC worker), one consumer (link owner). Shared packet memory
@@ -81,7 +85,40 @@ public:
     }
 private:
     enum class State : std::uint32_t { Idle, Posted, Executing, Done, AbandonedPosted, AbandonedExecuting };
+    // Xtensa S3's toolchain does not promise lock-free std::atomic CAS.
+    // Use ESP-IDF's SMP-aware spinlock for state transitions only; never
+    // hold it across packet copies, channel operations, sleep, or I/O.
+#ifdef ESP_PLATFORM
+    class StateWord {
+    public:
+        State load(std::memory_order) {
+            portENTER_CRITICAL(&mux_);
+            const auto result=value_;
+            portEXIT_CRITICAL(&mux_);
+            return result;
+        }
+        void store(State value,std::memory_order) {
+            portENTER_CRITICAL(&mux_);
+            value_=value;
+            portEXIT_CRITICAL(&mux_);
+        }
+        bool compare_exchange_strong(State& expected,State desired,std::memory_order) {
+            portENTER_CRITICAL(&mux_);
+            const bool matches=value_==expected;
+            if(matches) value_=desired;
+            else expected=value_;
+            portEXIT_CRITICAL(&mux_);
+            return matches;
+        }
+    private:
+        portMUX_TYPE mux_=portMUX_INITIALIZER_UNLOCKED;
+        State value_=State::Idle;
+    };
+    StateWord state_{};
+#else
     static_assert(std::atomic<State>::is_always_lock_free);
+    std::atomic<State> state_{State::Idle};
+#endif
     static void releaseCall(LinkPump::Channel& channel, Key key, MISC::time_t now) {
         (void)channel.cancel(key,now);
         std::size_t ignored=0;
@@ -99,7 +136,6 @@ private:
         case Op::Reply: case Op::Abandon: channel.abandon(key_); break;
         }
     }
-    std::atomic<State> state_{State::Idle};
     Op op_{};
     Key key_{};
     Identity id_{};
