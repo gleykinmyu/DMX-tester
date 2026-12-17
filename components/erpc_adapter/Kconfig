@@ -1,0 +1,9 @@
+menu "DMX tester RPC bench"
+    config DMX_RPC_UART_PROBE
+        bool "Enable physical inter-controller UART echo bench"
+        default n
+        help
+            Requires confirmed wiring and UART console separation.
+            Runs a periodic bidirectional echo/getBootId test only.
+            Does not enable DMX output, Ethernet or lighting functions.
+endmenu

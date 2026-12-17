@@ -1,6 +1,8 @@
 #include "common/Boot.hpp"
 #include "common/EtlProbe.hpp"
 #include "rpc/RuntimeProbe.hpp"
+#include "rpc/EspRpcLink.hpp"
+#include "sdkconfig.h"
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -36,5 +38,11 @@ void reportBoot(NodeRole role) {
         std::abort();
     }
     ESP_LOGI("boot", "eRPC runtime loopback passed");
+#ifdef CONFIG_DMX_RPC_UART_PROBE
+    if (!rpc::startEspRpcBench(role == NodeRole::DisplayS3)) {
+        ESP_LOGE("boot", "RPC UART bench startup failed");
+        std::abort();
+    }
+#endif
 }
 }
