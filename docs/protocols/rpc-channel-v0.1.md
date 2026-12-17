@@ -9,3 +9,15 @@ Host portable tests cover reservations, out-of-order match, wrong identity, queu
 ## Executable shared-link host test
 
 Added rpc_shared_link_test.cpp, based on the verified eRPC roundtrip test. Two Node instances share one simulated full-duplex link with a host mutex serializing owner operations. Generated client/server shims run in four worker contexts. TX scheduler -> real COBS/CRC encode/decode -> ChannelRouter -> RpcChannel -> generated eRPC server/client. Engine's third reply is withheld until its fourth reply, exercising a timeout and rejection of the late reply before accepting the next response. The test checks two opposite-direction calls, 32/64-bit results and return of all packet leases. Host wait adapter uses condition variables, no MCU port. Handshake is performed directly before data; periodic heartbeat, UART byte ingestion, physical timing, simultaneous multiple calls in the same direction and reset during execution are not covered by this test. CI execution required; no pass claim until run.
+
+## Portable link owner
+LinkPump combines the existing scheduler, session and router with bounded
+incremental delimiter parsing. One owner calls tick/receive/nextTx/finishTx
+and the RPC channel operations. TX buffers remain stable until completion,
+including after reset; a new session cannot bind before the old transfer
+finishes. A short control queue is reserved during the handshake. A driver RX
+overrun discards input through the next zero delimiter. Complete invalid packets
+and excess bytes cannot grow storage. The caller supplies unique attempt IDs
+and monotonic time. Stream RX remains intentionally disconnected.
+The next step is the actual ESP-IDF UART and worker adapter; the pump test
+simulates byte fragments and lifecycle only.

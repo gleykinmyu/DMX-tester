@@ -70,9 +70,13 @@ public:
     [[nodiscard]] bool acceptsData(std::uint64_t id) const noexcept {
         return ready() && id != 0 && id == sessionId_;
     }
-    [[nodiscard]] std::uint16_t negotiatedPayload() const noexcept {
-        if (!ready()) return 0;
+    // Payload limit after a session is bound, including during handshake.
+    [[nodiscard]] std::uint16_t boundPayload() const noexcept {
+        if (!sessionId_) return 0;
         return local_.maxPayload < peer_.maxPayload ? local_.maxPayload : peer_.maxPayload;
+    }
+    [[nodiscard]] std::uint16_t negotiatedPayload() const noexcept {
+        return ready() ? boundPayload() : 0;
     }
     [[nodiscard]] std::uint8_t remoteRpcWindow() const noexcept {
         return ready() ? peer_.incomingRpcWindow : 0;

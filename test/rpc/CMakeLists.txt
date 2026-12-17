@@ -7,7 +7,7 @@ add_library(rpc_runtime STATIC ${DMX_RPC_SOURCES})
 target_include_directories(rpc_runtime PUBLIC ${DMX_RPC_INCLUDES})
 target_compile_definitions(rpc_runtime PUBLIC ${DMX_RPC_DEFINITIONS})
 target_compile_features(rpc_runtime PUBLIC cxx_std_20)
-foreach(test rpc_roundtrip_test rpc_shared_link_test)
+foreach(test rpc_roundtrip_test rpc_shared_link_test link_pump_test)
     add_executable(${test} ../host/${test}.cpp)
     target_include_directories(${test} PRIVATE
         ../../components/intercpu_link/include ../../src/lib ../../config/etl ../../third_party/etl/include)
