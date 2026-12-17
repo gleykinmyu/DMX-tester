@@ -61,3 +61,13 @@ add_executable(tx_scheduler_test tx_scheduler_test.cpp)
 target_include_directories(tx_scheduler_test PRIVATE ../../components/intercpu_link/include)
 target_link_libraries(tx_scheduler_test PRIVATE dmx_reusable)
 add_test(NAME tx_scheduler COMMAND tx_scheduler_test)
+
+add_executable(link_endpoint_test link_endpoint_test.cpp)
+target_include_directories(link_endpoint_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(link_endpoint_test PRIVATE dmx_reusable)
+add_test(NAME link_endpoint COMMAND link_endpoint_test)
+
+add_executable(link_endpoint_stress_test link_endpoint_stress_test.cpp)
+target_include_directories(link_endpoint_stress_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(link_endpoint_stress_test PRIVATE dmx_reusable)
+add_test(NAME link_endpoint_stress COMMAND link_endpoint_stress_test)

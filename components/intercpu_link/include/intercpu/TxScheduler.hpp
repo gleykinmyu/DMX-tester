@@ -106,6 +106,18 @@ public:
         return CreditUpdate::StaleOrInvalid;
     }
 
+    // Drop queued requests before sequence assignment; in-flight frames cannot
+    // be revoked. Rotation preserves the order of surviving requests.
+    template<class Predicate>
+    void discardRequestsIf(Predicate predicate) noexcept {
+        const auto count = requests_.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            auto lease = std::move(requests_.front());
+            requests_.pop();
+            if (!predicate(lease->header())) requests_.push(std::move(lease));
+        }
+    }
+
     // One non-preemptible UART frame. FrameView remains valid until finish(ticket).
     // Only the owner calls this after UART is ready. Assign sequence at dispatch,
     // so monitor coalescing or rejected enqueue does not create sequence gaps.
