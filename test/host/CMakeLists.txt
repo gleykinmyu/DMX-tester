@@ -66,3 +66,8 @@ add_executable(rpc_channel_test rpc_channel_test.cpp)
 target_include_directories(rpc_channel_test PRIVATE ../../components/intercpu_link/include)
 target_link_libraries(rpc_channel_test PRIVATE dmx_reusable)
 add_test(NAME rpc_channel COMMAND rpc_channel_test)
+
+add_executable(remote_state_test remote_state_test.cpp)
+target_include_directories(remote_state_test PRIVATE ../../components/dmx_types/include)
+target_link_libraries(remote_state_test PRIVATE dmx_reusable)
+add_test(NAME remote_state COMMAND remote_state_test)
