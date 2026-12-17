@@ -1,0 +1,3 @@
+# Explicit bench profile only. 1 ms worker/pump yield during UART validation.
+CONFIG_DMX_RPC_UART_PROBE=y
+CONFIG_FREERTOS_HZ=1000

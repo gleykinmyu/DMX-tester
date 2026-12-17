@@ -12,6 +12,9 @@ if(NOT IDF_TARGET STREQUAL EXPECTED_TARGET)
     message(FATAL_ERROR "DMX_NODE requires IDF_TARGET=${EXPECTED_TARGET}, got ${IDF_TARGET}")
 endif()
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${NODE_DEFAULTS}")
+if(DMX_RPC_BENCH)
+    list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/config/sdkconfig.rpc_bench.defaults")
+endif()
 # PlatformIO requires its generated __pio_env component for SCons flags.
 # Leave ESP-IDF component discovery enabled; select node sources in src/CMakeLists.txt.
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

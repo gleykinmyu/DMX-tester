@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [display_s3, engine_eth01]
+        environment: [display_s3, engine_eth01, display_s3_rpc_bench, engine_eth01_rpc_bench]
     steps:
       - uses: actions/checkout@v4
         with:
