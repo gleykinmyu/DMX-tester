@@ -1,6 +1,6 @@
 # DMX Tester
 
-One PlatformIO project, two ESP-IDF firmwares. M1 diagnostic UART bench: boot identity, link handshake, bidirectional bounded echo RPC. No Ethernet, physical DMX, display or application peripheral I/O. Hardware validation required; not yet a functional lighting tester. See [bench checklist](docs/testing/intercpu-uart-bench.md).
+One PlatformIO project, two ESP-IDF firmwares. M1.1 diagnostic UART bench: boot identity, link handshake, bidirectional bounded echo RPC, LVGL9 touchscreen diagnostics on S3. No Ethernet, physical DMX or other application peripheral I/O. Hardware validation required; not yet a functional lighting tester. See [LVGL bench checklist](docs/testing/diagnostics-lvgl-bench.md). Both controllers require BEN2 firmware; BEN1 is not compatible.
 
 ## Build
 Install PlatformIO Core and initialize the pinned ETL submodule, then run from the root:

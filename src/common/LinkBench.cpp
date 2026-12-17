@@ -1,4 +1,5 @@
 #include "common/LinkBench.hpp"
+#include "common/DiagnosticsService.hpp"
 #include "intercpu/LinkEndpoint.hpp"
 #include "driver/uart.h"
 #include "esp_log.h"
@@ -15,7 +16,7 @@
 namespace {
 using namespace intercpu;
 constexpr char tag[] = "link_bench";
-constexpr std::uint32_t contract = 0x42454e31u; // BEN1: diagnostic echo, NOT eRPC.
+constexpr std::uint32_t benchContract = dmx::diagnostics::contract; // BEN2, not eRPC.
 constexpr std::size_t window = 3;
 constexpr int baud = 921600;
 using Endpoint = LinkEndpoint<window>;
@@ -24,14 +25,15 @@ std::uint64_t newId() {
     auto id = (static_cast<std::uint64_t>(esp_random()) << 32) | esp_random();
     return id == 0 ? 1 : id;
 }
-struct Call { RpcKey key{}; std::uint32_t seed{}; MISC::time_t started{}; std::size_t length{}; bool active{}; };
+struct Call { RpcKey key{}; std::uint32_t seed{}; MISC::time_t started{}; std::size_t length{}; bool active{}; dmx::diagnostics::Op op{dmx::diagnostics::Op::Echo}; };
 std::uint8_t pattern(std::uint32_t seed, std::size_t pos) {
     return static_cast<std::uint8_t>((seed >> (8 * (pos % 4))) ^ (pos * 29u));
 }
 }
 
 namespace dmx {
-void runLinkBench(intercpu::NodeRole role) {
+void runLinkBench(intercpu::NodeRole role, diagnostics::Observer* observer) {
+    using namespace diagnostics;
     const bool display = role == intercpu::NodeRole::Display;
     const auto port = display ? UART_NUM_0 : UART_NUM_1;
     // Provisional pinout from hardware-architecture-v0.1. Verify on actual board.
@@ -50,14 +52,23 @@ void runLinkBench(intercpu::NodeRole role) {
     ESP_ERROR_CHECK(uart_set_pin(port, txPin, rxPin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
     ESP_ERROR_CHECK(uart_flush_input(port));
     const auto boot = newId();
-    static Endpoint endpoint({role, boot, 0, contract, kMaxPayloadSize, window});
+    static Endpoint endpoint({role, boot, 0, benchContract, kMaxPayloadSize, window});
     static std::array<Call, window> calls{};
     static std::array<std::uint8_t, 512> bytes{};
     static std::array<std::uint8_t, 512> readBuffer{};
-    std::uint64_t lastAttempt{}, countOk{}, countBad{}, countTimeout{}, countLost{}, uartErrors{}, payloadBytes{};
-    std::uint32_t seed{}, maxRtt{};
-    auto lastReport = nowMs(), lastBatch = lastReport;
-    ESP_LOGI(tag,"BEN1 role=%s UART%d TX=%d RX=%d baud=%d window=%u; diagnostic echo only",
+    std::uint64_t lastAttempt{};
+    DiagnosticsService service;
+    DiagnosticsProxy proxy;
+    auto& counters=service.counters;
+    bool resetRequested=false;
+    std::uint32_t seed{};
+    auto currentSnapshot=[&]() {
+        return service.snapshot(endpoint.stats(),endpoint.ready(),endpoint.sessionId(),
+            heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
+            static_cast<std::uint32_t>(uxTaskGetStackHighWaterMark(nullptr)));
+    };
+    auto lastReport = nowMs(), lastBatch = lastReport, lastView=lastReport, lastPoll=lastReport;
+    ESP_LOGI(tag,"BEN2 role=%s UART%d TX=%d RX=%d baud=%d window=%u; diagnostic echo only",
              display?"display":"engine",static_cast<int>(port),txPin,rxPin,baud,static_cast<unsigned>(window));
     while (true) {
         const auto now = nowMs();
@@ -67,7 +78,7 @@ void runLinkBench(intercpu::NodeRole role) {
         for (unsigned i=0;i<32 && xQueueReceive(events,&ev,0)==pdTRUE;++i) {
             if (ev.type == UART_FIFO_OVF || ev.type == UART_BUFFER_FULL ||
                 ev.type == UART_FRAME_ERR || ev.type == UART_PARITY_ERR) {
-                ++uartErrors;
+                ++counters.uartErrors;
                 recover = true;
             }
         }
@@ -83,35 +94,91 @@ void runLinkBench(intercpu::NodeRole role) {
         // simultaneous full-duplex traffic while the owner finishes a TX frame.
         for (unsigned i=0;i<8;++i) {
             const int n = uart_read_bytes(port, readBuffer.data(), readBuffer.size(), 0);
-            if (n < 0) { ++uartErrors; endpoint.reset(); break; }
+            if (n < 0) { ++counters.uartErrors; endpoint.reset(); break; }
             if (n == 0) break;
             endpoint.ingest({readBuffer.data(),static_cast<std::size_t>(n)}, nowMs());
         }
         while (auto req = endpoint.nextRequest()) {
-            // Diagnostic service: opaque echo, not production eRPC.
-            if (!endpoint.reply(req->key,req->payload,nowMs())) { ++countBad; endpoint.reset(); break; }
+            bool replied=false;
+            if (!req->payload.empty()) {
+                const auto op=static_cast<Op>(req->payload[0]);
+                if(op==Op::Echo) replied=endpoint.reply(req->key,req->payload,nowMs());
+                else if(op==Op::Snapshot && req->payload.size()==1) {
+                    const auto encoded=encode(currentSnapshot());
+                    replied=endpoint.reply(req->key,encoded,nowMs());
+                } else if(op==Op::Reset && req->payload.size()==1) {
+                    service.reset(endpoint.stats());
+                    replied=endpoint.reply(req->key,req->payload,nowMs());
+                }
+            }
+            if (!replied) { ++counters.bad; endpoint.reset(); break; }
         }
         for (auto& call : calls) if (call.active) {
             if (const auto result = endpoint.result(call.key)) {
-                if (result->state==RpcCallState::ReplyAccepted) {
-                    bool ok = result->payload.size()==call.length;
-                    for (std::size_t i=0;ok && i<call.length;++i) ok = result->payload[i]==pattern(call.seed,i);
-                    if (ok) { ++countOk; payloadBytes += call.length; maxRtt=std::max(maxRtt,nowMs()-call.started); }
-                    else ++countBad;
-                } else if (result->state==RpcCallState::TimedOut) ++countTimeout;
-                else ++countLost;
+                if(call.op==Op::Snapshot) {
+                    Snapshot remote{};
+                    if(result->state==RpcCallState::ReplyAccepted && decode(result->payload,remote))
+                        proxy.accept(remote,nowMs());
+                    else proxy.invalidate();
+                } else if(call.op==Op::Reset) {
+                    proxy.resetState=(result->state==RpcCallState::ReplyAccepted &&
+                        result->payload.size()==1 && result->payload[0]==static_cast<std::uint8_t>(Op::Reset))
+                        ? ActionState::Done : ActionState::Failed;
+                    proxy.invalidate();
+                } else if (result->state==RpcCallState::ReplyAccepted) {
+                    bool ok = result->payload.size()==call.length && !result->payload.empty() &&
+                        result->payload[0]==static_cast<std::uint8_t>(Op::Echo);
+                    for (std::size_t i=1;ok && i<call.length;++i) ok = result->payload[i]==pattern(call.seed,i);
+                    if (ok) { ++counters.ok; counters.payloadBytes += call.length; counters.maxRttMs=std::max(counters.maxRttMs,nowMs()-call.started); }
+                    else ++counters.bad;
+                } else if (result->state==RpcCallState::TimedOut) ++counters.timeout;
+                else ++counters.lost;
                 (void)endpoint.releaseResult(call.key);
                 call.active=false;
+            }
+        }
+        if(observer) {
+            const auto cmd=observer->takeCommand();
+            if(cmd==Command::RestartLink) {
+                endpoint.reset(); proxy.invalidate();
+                if(resetRequested) proxy.resetState=ActionState::Failed;
+                resetRequested=false;
+            } else if(cmd==Command::ResetCounters && proxy.resetState!=ActionState::Pending) {
+                service.reset(endpoint.stats());
+                resetRequested=endpoint.ready();
+                proxy.resetState=resetRequested?ActionState::Pending:ActionState::Failed;
+            }
+            if(resetRequested && !endpoint.ready()) {
+                resetRequested=false; proxy.resetState=ActionState::Failed;
+            }
+            // Dedicated outgoing lane (index 0); echo pressure cannot starve
+            // snapshots or the one-shot reset command.
+            auto& call=calls[0];
+            if(!call.active && endpoint.ready() && (resetRequested || now-lastPoll>=200u)) {
+                const auto op=resetRequested?Op::Reset:Op::Snapshot;
+                const std::array<std::uint8_t,1> request{static_cast<std::uint8_t>(op)};
+                auto submit=endpoint.submit(request,nowMs(),500);
+                if(submit.status==SubmitStatus::Ok) {
+                    call={submit.key,0,nowMs(),1,true,op};
+                    if(resetRequested) resetRequested=false;
+                    lastPoll=now;
+                }
+            }
+            if(now-lastView>=200u) {
+                lastView=now;
+                observer->publish(proxy.view(currentSnapshot(),now));
             }
         }
         // Burst of three outstanding calls in each direction every 120ms.
         // Mix tiny and full-sized frames. Tune only after bench measurements.
         if (endpoint.ready() && now-lastBatch>=120u) {
             lastBatch=now;
-            for (auto& call : calls) if (!call.active) {
+            for (std::size_t lane=observer?1:0;lane<calls.size();++lane) {
+                auto& call=calls[lane]; if(call.active) continue;
                 ++seed;
                 const auto size = seed%5==0 ? std::size_t{1} : bytes.size();
-                for(std::size_t i=0;i<size;++i) bytes[i]=pattern(seed,i);
+                bytes[0]=static_cast<std::uint8_t>(Op::Echo);
+                for(std::size_t i=1;i<size;++i) bytes[i]=pattern(seed,i);
                 const auto started=nowMs();
                 const auto submit=endpoint.submit({bytes.data(),size},started,500);
                 if(submit.status==SubmitStatus::Ok) call={submit.key,seed,started,size,true};
@@ -131,8 +198,8 @@ void runLinkBench(intercpu::NodeRole role) {
                 " payload_bytes=%" PRIu64 " max_rtt_ms=%" PRIu32 " rx=%" PRIu64 " tx=%" PRIu64 " bad_frame=%" PRIu64
                 " oversize=%" PRIu64 " rejected=%" PRIu64 " gap=%" PRIu64 " rpc_reject=%" PRIu64 " late=%" PRIu64
                 " uart_err=%" PRIu64 " tx_err=%" PRIu64 " sessions=%" PRIu64 " resets=%" PRIu64 " heap=%zu stack_water=%u",
-                endpoint.ready(),endpoint.sessionId(),countOk,countBad,countTimeout,countLost,payloadBytes,maxRtt,s.rxFrames,s.txFrames,
-                s.badFrames,s.oversizedFrames,s.rejectedFrames,s.sequenceGaps,s.rpcRejected,s.lateReplies,uartErrors,s.txErrors,s.sessionsReady,s.sessionsLost,
+                endpoint.ready(),endpoint.sessionId(),counters.ok,counters.bad,counters.timeout,counters.lost,counters.payloadBytes,counters.maxRttMs,s.rxFrames,s.txFrames,
+                s.badFrames,s.oversizedFrames,s.rejectedFrames,s.sequenceGaps,s.rpcRejected,s.lateReplies,counters.uartErrors,s.txErrors,s.sessionsReady,s.sessionsLost,
                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
         }

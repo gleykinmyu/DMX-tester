@@ -71,3 +71,8 @@ add_executable(link_endpoint_stress_test link_endpoint_stress_test.cpp)
 target_include_directories(link_endpoint_stress_test PRIVATE ../../components/intercpu_link/include)
 target_link_libraries(link_endpoint_stress_test PRIVATE dmx_reusable)
 add_test(NAME link_endpoint_stress COMMAND link_endpoint_stress_test)
+
+add_executable(diagnostics_test diagnostics_test.cpp)
+target_include_directories(diagnostics_test PRIVATE ../../src ../../components/intercpu_link/include)
+target_link_libraries(diagnostics_test PRIVATE dmx_reusable)
+add_test(NAME diagnostics COMMAND diagnostics_test)

@@ -15,4 +15,5 @@ set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${NODE_DEFA
 # PlatformIO requires its generated __pio_env component for SCons flags.
 # Leave ESP-IDF component discovery enabled; select node sources in src/CMakeLists.txt.
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(DEPENDENCIES_LOCK "dependencies.lock.${IDF_TARGET}")
 project(dmx_tester)
