@@ -13,7 +13,7 @@ jobs:
       - run: cmake --build build-host
       - run: ctest --test-dir build-host --output-on-failure
   firmware:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
