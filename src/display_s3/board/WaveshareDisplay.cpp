@@ -4,8 +4,14 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_lcd_touch_gt911.h"
-#include "esp_lvgl_port.h"
+#include "esp_lv_adapter.h"
 #include "esp_log.h"
+#include "sdkconfig.h"
+
+// Catch stale generated sdkconfig.display_s3 before building a mismatched RGB profile.
+#if !defined(CONFIG_ESP32S3_DATA_CACHE_32KB) || !defined(CONFIG_ESP32S3_DATA_CACHE_LINE_64B) || !defined(CONFIG_ESP32S3_INSTRUCTION_CACHE_16KB) || !defined(CONFIG_SPIRAM_XIP_FROM_PSRAM)
+#error "LCD cache64 profile not active: back up and regenerate sdkconfig.display_s3, then clean/rebuild"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <algorithm>
@@ -13,6 +19,9 @@
 
 namespace {
 constexpr int width=800,height=480;
+constexpr int pclk=16*1000*1000, bouncePixels=width*10;
+constexpr auto rotation=ESP_LV_ADAPTER_ROTATE_0;
+constexpr auto tearMode=ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL;
 constexpr i2c_port_t bus=I2C_NUM_0;
 constexpr gpio_num_t touchInt=GPIO_NUM_4;
 constexpr uint8_t rgbPins[]={14,38,18,17,10,39,0,45,48,47,21,1,2,42,41,40};
@@ -28,13 +37,15 @@ esp_err_t WaveshareDisplay::initPanel() {
     // Pin map and timings from Waveshare's 09_lvgl_v9_demo for LCD-7 (not 7B).
     esp_lcd_rgb_panel_config_t cfg{};
     cfg.clk_src=LCD_CLK_SRC_DEFAULT;
-    cfg.timings.pclk_hz=16*1000*1000;
+    cfg.timings.pclk_hz=pclk;
     cfg.timings.h_res=width; cfg.timings.v_res=height;
     cfg.timings.hsync_pulse_width=4; cfg.timings.hsync_back_porch=8; cfg.timings.hsync_front_porch=8;
     cfg.timings.vsync_pulse_width=4; cfg.timings.vsync_back_porch=8; cfg.timings.vsync_front_porch=8;
     cfg.timings.flags.pclk_active_neg=1;
-    cfg.data_width=16; cfg.bits_per_pixel=16; cfg.num_fbs=2;
-    cfg.bounce_buffer_size_px=width*10; cfg.dma_burst_size=64;
+    cfg.data_width=16; cfg.bits_per_pixel=16;
+    cfg.num_fbs=esp_lv_adapter_get_required_frame_buffer_count(tearMode,rotation);
+    if(cfg.num_fbs!=3) return ESP_ERR_INVALID_STATE;
+    cfg.bounce_buffer_size_px=bouncePixels; cfg.dma_burst_size=64;
     cfg.hsync_gpio_num=46; cfg.vsync_gpio_num=3; cfg.de_gpio_num=5; cfg.pclk_gpio_num=7; cfg.disp_gpio_num=-1;
     std::copy(std::begin(rgbPins),std::end(rgbPins),cfg.data_gpio_nums);
     cfg.flags.fb_in_psram=1;
@@ -62,24 +73,31 @@ esp_err_t WaveshareDisplay::initTouch() {
     return esp_lcd_touch_new_i2c_gt911(io,&touchCfg,&touch_);
 }
 esp_err_t WaveshareDisplay::initLvgl() {
-    lvgl_port_cfg_t port=ESP_LVGL_PORT_INIT_CONFIG();
-    port.task_stack=8192; port.task_affinity=1; port.task_priority=4;
-    TRY(lvgl_port_init(&port));
-    lvgl_port_display_cfg_t disp{};
-    disp.panel_handle=panel_; disp.buffer_size=width*height;
-    disp.hres=width; disp.vres=height; disp.color_format=LV_COLOR_FORMAT_RGB565;
-    disp.flags.direct_mode=true;
-    lvgl_port_display_rgb_cfg_t rgb{};
-    rgb.flags.bb_mode=true; rgb.flags.avoid_tearing=true;
-    display_=lvgl_port_add_disp_rgb(&disp,&rgb);
+    // Match the proven TEST/LVGL_wirenboard RGB profile: triple partial,
+    // PSRAM draw memory and adapter task pinned to core 1.
+    esp_lv_adapter_config_t adapter=ESP_LV_ADAPTER_DEFAULT_CONFIG();
+    adapter.task_stack_size=12*1024;
+    adapter.stack_in_psram=true;
+    adapter.task_core_id=1;
+    TRY(esp_lv_adapter_init(&adapter));
+    esp_lv_adapter_display_config_t disp=ESP_LV_ADAPTER_DISPLAY_RGB_DEFAULT_CONFIG(
+        panel_,nullptr,width,height,rotation);
+    disp.tear_avoid_mode=tearMode;
+    disp.profile.use_psram=true;
+    display_=esp_lv_adapter_register_display(&disp);
     if(!display_) return ESP_FAIL;
-    lvgl_port_touch_cfg_t touch{}; touch.disp=display_; touch.handle=touch_;
-    if(!lvgl_port_add_touch(&touch)) return ESP_FAIL;
+    esp_lv_adapter_touch_config_t touch=ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display_,touch_);
+    if(!esp_lv_adapter_register_touch(&touch)) return ESP_FAIL;
+    TRY(esp_lv_adapter_start());
+    ESP_LOGI(tag,"RGB ready: TRIPLE_PARTIAL FB=3 PCLK=%d Hz bounce_px=%d cache=32KiB/64B XIP=on",pclk,bouncePixels);
     return ESP_OK;
 }
 esp_err_t WaveshareDisplay::enableBacklight() { return expanderWrite(0x38,0x1e); }
 esp_err_t WaveshareDisplay::init() {
-    TRY(initPanel()); TRY(initTouch()); TRY(initLvgl()); TRY(enableBacklight());
+    TRY(initPanel()); TRY(initTouch()); TRY(enableBacklight()); TRY(initLvgl());
     return ESP_OK;
 }
+
+bool WaveshareDisplay::lock() noexcept { return esp_lv_adapter_lock(-1)==ESP_OK; }
+void WaveshareDisplay::unlock() noexcept { esp_lv_adapter_unlock(); (void)esp_lv_adapter_report_activity(); }
 }

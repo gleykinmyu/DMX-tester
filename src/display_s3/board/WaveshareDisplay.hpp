@@ -9,6 +9,8 @@ namespace dmx::board {
 class WaveshareDisplay final {
 public:
     esp_err_t init();
+    bool lock() noexcept;
+    void unlock() noexcept;
     lv_display_t* display() const noexcept { return display_; }
 private:
     esp_lcd_panel_handle_t panel_{};
