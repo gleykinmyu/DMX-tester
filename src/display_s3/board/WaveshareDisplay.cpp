@@ -99,5 +99,5 @@ esp_err_t WaveshareDisplay::init() {
 }
 
 bool WaveshareDisplay::lock() noexcept { return esp_lv_adapter_lock(-1)==ESP_OK; }
-void WaveshareDisplay::unlock() noexcept { esp_lv_adapter_unlock(); (void)esp_lv_adapter_report_activity(); }
+void WaveshareDisplay::unlock() noexcept { esp_lv_adapter_unlock(); }
 }
