@@ -18,6 +18,9 @@ struct DisplayStartup {
         if(err==ESP_OK && self.display.lock()) {
             self.page.create(lv_display_get_screen_active(self.display.display()),self.model);
             self.display.unlock();
+            vTaskDelay(pdMS_TO_TICKS(30));
+            const auto backlight=self.display.enableBacklight();
+            if(backlight!=ESP_OK) ESP_LOGE("display","Backlight failed: %s",esp_err_to_name(backlight));
         } else ESP_LOGE("display","LCD initialization failed: %s; UART bench remains available",esp_err_to_name(err));
         xTaskNotifyGive(self.owner);
         vTaskDelete(nullptr);
@@ -33,6 +36,9 @@ extern "C" void app_main() {
     if(xTaskCreateStaticPinnedToCore(DisplayStartup::run,"lcd_init",sizeof(initStack),&startup,5,initStack,&initTask,1)) {
         ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
     } else ESP_LOGE("display","LCD init task creation failed; UART bench remains available");
+    // Temporary hardware A/B window: RGB scanout and UI active, no UART bench.
+    ESP_LOGI("display","LCD-only observation window: 10 seconds before UART/RPC");
+    vTaskDelay(pdMS_TO_TICKS(10000));
     ESP_LOGI("display","UART/RPC core=%d",xPortGetCoreID());
     dmx::runLinkBench(intercpu::NodeRole::Display,&startup.model);
 }
