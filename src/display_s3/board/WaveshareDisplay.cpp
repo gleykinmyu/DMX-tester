@@ -44,11 +44,18 @@ void WaveshareDisplay::readTouch(lv_indev_t* indev, lv_indev_data_t* data) {
     // Panel provides its own esp_lcd_touch implementation. Do not link a
     // second one or pass its private handle to a different driver component.
     auto* self=static_cast<WaveshareDisplay*>(lv_indev_get_user_data(indev));
-    esp_panel::drivers::TouchPoint point{};
     data->state=LV_INDEV_STATE_RELEASED;
-    if(self && self->board_.getTouch()->readPoints(&point,1,0)>0) {
-        data->point.x=point.x;
-        data->point.y=point.y;
+    if(!self) return;
+    auto* touch=self->board_.getTouch();
+    if(!touch) return;
+    auto handle=touch->getPanelHandle();
+    if(!handle || esp_lcd_touch_read_data(handle)!=ESP_OK) return;
+    // Avoid Touch::readPoints(), which allocates temporary vectors per poll.
+    uint16_t x{},y{},strength{};
+    uint8_t count{};
+    if(esp_lcd_touch_get_coordinates(handle,&x,&y,&strength,&count,1) && count>0) {
+        data->point.x=x;
+        data->point.y=y;
         data->state=LV_INDEV_STATE_PRESSED;
     }
 }
