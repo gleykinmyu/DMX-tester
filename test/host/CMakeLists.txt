@@ -21,3 +21,58 @@ target_include_directories(common_types_test PRIVATE
     ../../components/dmx_types/include "${DMX_ETL_PROFILE}" "${DMX_ETL_ROOT}/include")
 target_link_libraries(common_types_test PRIVATE dmx_reusable)
 add_test(NAME common_types COMMAND common_types_test)
+
+add_executable(intercpu_frame_codec_test intercpu_frame_codec_test.cpp)
+target_include_directories(intercpu_frame_codec_test PRIVATE
+    ../../components/intercpu_link/include ../../src/lib)
+target_link_libraries(intercpu_frame_codec_test PRIVATE dmx_reusable)
+add_test(NAME intercpu_frame_codec COMMAND intercpu_frame_codec_test)
+
+add_executable(intercpu_session_test intercpu_session_test.cpp)
+target_include_directories(intercpu_session_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(intercpu_session_test PRIVATE dmx_reusable)
+add_test(NAME intercpu_session COMMAND intercpu_session_test)
+
+add_executable(ms_timer_test ms_timer_test.cpp)
+target_link_libraries(ms_timer_test PRIVATE dmx_reusable)
+add_test(NAME ms_timer COMMAND ms_timer_test)
+
+foreach(test_name IN ITEMS pending_rpc channel_router)
+    add_executable(${test_name}_test ${test_name}_test.cpp)
+    target_include_directories(${test_name}_test PRIVATE ../../components/intercpu_link/include)
+    target_link_libraries(${test_name}_test PRIVATE dmx_reusable)
+    add_test(NAME ${test_name} COMMAND ${test_name}_test)
+endforeach()
+
+add_executable(fixed_pool_test fixed_pool_test.cpp)
+target_link_libraries(fixed_pool_test PRIVATE dmx_reusable)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_definitions(fixed_pool_test PRIVATE DMX_TEST_WRAP_ALLOC=1)
+    target_link_options(fixed_pool_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc)
+endif()
+add_test(NAME fixed_pool COMMAND fixed_pool_test)
+
+add_executable(frame_pool_test frame_pool_test.cpp)
+target_include_directories(frame_pool_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(frame_pool_test PRIVATE dmx_reusable)
+add_test(NAME frame_pool COMMAND frame_pool_test)
+
+add_executable(tx_scheduler_test tx_scheduler_test.cpp)
+target_include_directories(tx_scheduler_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(tx_scheduler_test PRIVATE dmx_reusable)
+add_test(NAME tx_scheduler COMMAND tx_scheduler_test)
+
+add_executable(link_endpoint_test link_endpoint_test.cpp)
+target_include_directories(link_endpoint_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(link_endpoint_test PRIVATE dmx_reusable)
+add_test(NAME link_endpoint COMMAND link_endpoint_test)
+
+add_executable(link_endpoint_stress_test link_endpoint_stress_test.cpp)
+target_include_directories(link_endpoint_stress_test PRIVATE ../../components/intercpu_link/include)
+target_link_libraries(link_endpoint_stress_test PRIVATE dmx_reusable)
+add_test(NAME link_endpoint_stress COMMAND link_endpoint_stress_test)
+
+add_executable(diagnostics_test diagnostics_test.cpp)
+target_include_directories(diagnostics_test PRIVATE ../../src ../../components/intercpu_link/include)
+target_link_libraries(diagnostics_test PRIVATE dmx_reusable)
+add_test(NAME diagnostics COMMAND diagnostics_test)

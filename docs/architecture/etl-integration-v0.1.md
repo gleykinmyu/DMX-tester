@@ -9,3 +9,8 @@ Initial shared probe exercises vector, queue, pool, string and circular buffer w
 ## First CI correction
 
 CI run 49383914667 showed that pool<T>::destroy checks is_base_of<U,T> in ETL 20.48.1, so a scalar pool cannot use destroy. The shared probe now exercises construction/destruction of a class object (counts destructor calls) plus scalar allocate/release. Upstream code is unchanged. Check expected exhaustion before allocating; never release an object with a nontrivial destructor without destroying it. New CI verification pending.
+
+
+## Fixed object ownership
+
+The buffer ownership milestone wraps the already-pinned ETL 20.48.1 `etl::pool<T,N>` in `util::FixedObjectPool`. ETL remains unmodified. The wrapper supplies move-only RAII leases, explicit placement construction/destruction, checked exhaustion, high-water and failed-acquire counters. The pool is intentionally single-owner/externally synchronized; ETL pool and queue are not assumed thread-safe. A host test also transfers a move-only lease through `etl::queue` and instruments ordinary C++ allocation plus direct malloc/calloc/realloc references. See ../architecture/buffer-ownership-v0.1.md.
