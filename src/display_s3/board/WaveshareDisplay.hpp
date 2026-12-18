@@ -1,11 +1,10 @@
 #pragma once
 #include "esp_err.h"
-#include "esp_lcd_panel_ops.h"
-#include "esp_lcd_touch.h"
 #include "lvgl.h"
+#include "esp_display_panel.hpp"
 
 namespace dmx::board {
-// Hardware only. UI doesn't know the panel, GPIO, I2C or DMA configuration.
+// Board owns all LCD, touch, I2C and expander objects; UI sees only LVGL.
 class WaveshareDisplay final {
 public:
     esp_err_t init();
@@ -13,12 +12,11 @@ public:
     void unlock() noexcept;
     lv_display_t* display() const noexcept { return display_; }
 private:
-    esp_lcd_panel_handle_t panel_{};
-    esp_lcd_touch_handle_t touch_{};
+    esp_panel::board::Board board_{};
     lv_display_t* display_{};
-    esp_err_t initPanel();
-    esp_err_t initTouch();
+    lv_indev_t* touchInput_{};
+    esp_err_t initBoard();
     esp_err_t initLvgl();
-    esp_err_t enableBacklight();
+    static void readTouch(lv_indev_t* indev, lv_indev_data_t* data);
 };
 }
